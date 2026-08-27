@@ -23,6 +23,15 @@ def get_llm_provider(db: Session) -> LLMProvider:
     api_key = Credential.get_value(db, cfg.credential_scope, "api_key") or ""
 
     if cfg.kind == "direct":
+        if not api_key:
+            # Direct vendor SDKs (OpenAI, Anthropic) raise their own
+            # exception type for a missing key, which would otherwise
+            # surface as an unhandled 500 instead of the same friendly
+            # "no active provider" 503 an admin sees for a wholly
+            # unconfigured setup. Gateway mode is exempt: GatewayProvider
+            # already tolerates a blank key for auth-free/header-based
+            # gateways.
+            raise NoActiveLlmProviderError(f"No API key configured for {cfg.provider!r}. Add one in the LLM admin tab.")
         if cfg.provider == "openai":
             from app.llm.openai_provider import OpenAIProvider
 

@@ -17,7 +17,8 @@ import getpass
 import os
 import sys
 
-from app.db.base import Base, SessionLocal, engine
+from app.db.base import SessionLocal
+from app.db.migrate import run_migrations
 from app.db.models.auth import AdminUser
 from app.security.auth import hash_password
 
@@ -36,7 +37,7 @@ def create_admin(username: str, setup_credential: str) -> int:
         print("Provided setup credential does not match the configured value.", file=sys.stderr)
         return 1
 
-    Base.metadata.create_all(bind=engine)
+    run_migrations()
     db = SessionLocal()
     try:
         if db.query(AdminUser).filter_by(username=username).one_or_none() is not None:
@@ -59,16 +60,25 @@ def create_admin(username: str, setup_credential: str) -> int:
         db.close()
 
 
+def migrate() -> int:
+    run_migrations()
+    print("Database is up to date.")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     sub = parser.add_subparsers(dest="command", required=True)
     create = sub.add_parser("create-admin", help="Create the first (or an additional) admin user")
     create.add_argument("--username", required=True)
     create.add_argument("--setup-token", required=True, dest="setup_credential")
+    sub.add_parser("migrate", help="Apply any pending Alembic migrations (also run automatically by create-admin)")
     args = parser.parse_args()
 
     if args.command == "create-admin":
         return create_admin(args.username, args.setup_credential)
+    if args.command == "migrate":
+        return migrate()
     parser.print_help()
     return 1
 
