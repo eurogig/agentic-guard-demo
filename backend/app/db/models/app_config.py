@@ -17,12 +17,27 @@ from __future__ import annotations
 
 from typing import Optional
 
-from sqlalchemy import Boolean, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from app.db.base import Base
 from app.db.models.common import TimestampMixin
 from app.security.crypto import decrypt_from_b64, encrypt_to_b64
+
+DEFAULT_FEATURES = [
+    {
+        "title": "Real-Time Prompt Injection Defense",
+        "description": "Every user message and AI response is screened before it ever reaches your model or your users.",
+    },
+    {
+        "title": "Agentic Tool Governance",
+        "description": "Sandbox, audit, and control every tool your AI assistant is allowed to call.",
+    },
+    {
+        "title": "Full Visibility & Audit Trail",
+        "description": "See exactly what was flagged, blocked, or allowed — and why — for every conversation.",
+    },
+]
 
 
 class Credential(Base, TimestampMixin):
@@ -84,6 +99,12 @@ class AppConfig(Base, TimestampMixin):
     hero_image_url: Mapped[str] = mapped_column(String(500), default="", nullable=False)
     logo_url: Mapped[str] = mapped_column(String(500), default="", nullable=False)
     theme: Mapped[str] = mapped_column(String(32), default="blue", nullable=False)
+    # Landing-page hero CTA button — clicking it opens the chat widget.
+    cta_text: Mapped[str] = mapped_column(String(64), default="Talk to an Expert", nullable=False)
+    # The "triplet of features" section below the hero. Always exactly 3 items
+    # in the UI (that's the layout), but stored as JSON rather than 6 flat
+    # columns so the shape can change later without a migration.
+    features_json: Mapped[list] = mapped_column(JSON, default=lambda: list(DEFAULT_FEATURES), nullable=False)
     system_prompt: Mapped[str] = mapped_column(Text, default="You are a helpful assistant.", nullable=False)
     # Agent-loop safety limits, tunable live from the Setup/Security admin tab
     # so an SE can crank iterations up for an elaborate multi-tool demo.

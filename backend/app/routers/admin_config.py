@@ -24,14 +24,7 @@ router = APIRouter(prefix="/api/admin/config", tags=["admin-config"], dependenci
 def get_branding(db: Session = Depends(get_db), _: AdminUser = Depends(get_current_admin)) -> BrandingOut:
     cfg = AppConfig.get_singleton(db)
     db.commit()
-    return BrandingOut(
-        business_name=cfg.business_name,
-        tagline=cfg.tagline,
-        hero_text=cfg.hero_text,
-        hero_image_url=cfg.hero_image_url,
-        logo_url=cfg.logo_url,
-        theme=cfg.theme,
-    )
+    return BrandingOut.from_config(cfg)
 
 
 @router.put("/branding", response_model=BrandingOut)
@@ -39,17 +32,18 @@ def update_branding(
     payload: BrandingUpdate, db: Session = Depends(get_db), _: AdminUser = Depends(get_current_admin)
 ) -> BrandingOut:
     cfg = AppConfig.get_singleton(db)
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    updates = payload.model_dump(exclude_unset=True)
+    # "features" (schema) -> "features_json" (column): the one field whose
+    # name differs between BrandingUpdate and AppConfig, so it can't go
+    # through the generic setattr loop below without silently no-op'ing
+    # (setattr would just create a stray, non-persisted "features" attribute).
+    features = updates.pop("features", None)
+    for field, value in updates.items():
         setattr(cfg, field, value)
+    if features is not None:
+        cfg.features_json = features
     db.commit()
-    return BrandingOut(
-        business_name=cfg.business_name,
-        tagline=cfg.tagline,
-        hero_text=cfg.hero_text,
-        hero_image_url=cfg.hero_image_url,
-        logo_url=cfg.logo_url,
-        theme=cfg.theme,
-    )
+    return BrandingOut.from_config(cfg)
 
 
 # ---- LLM tab ----

@@ -1,3 +1,8 @@
+export interface FeatureItem {
+  title: string
+  description: string
+}
+
 export interface Branding {
   business_name: string
   tagline: string
@@ -5,6 +10,8 @@ export interface Branding {
   hero_image_url: string
   logo_url: string
   theme: string
+  cta_text: string
+  features: FeatureItem[]
 }
 
 export interface DetectorResult {

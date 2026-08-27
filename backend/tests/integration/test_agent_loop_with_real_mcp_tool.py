@@ -8,28 +8,17 @@ app/agent/loop.py's real iterating multi-tool-call state machine.
 
 from __future__ import annotations
 
-import asyncio
-import socket
-
 import pytest
-import uvicorn
 from mcp.server.mcpserver import MCPServer
 
 from app.agent.loop import run_agent
 from app.db.models.tools import ToolServer
 from app.llm.base import LLMProvider, LLMResponse, ToolCall
 from app.mcp_client.registry import call_tool_by_name, discover_capabilities, list_tool_specs
+from tests.integration._live_mcp_server import start_mcp_test_server
 
 
-def _free_port() -> int:
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
-    return port
-
-
-async def _start_real_weather_server():
+def _build_weather_server() -> MCPServer:
     server = MCPServer(name="weather-test-server")
 
     @server.tool()
@@ -37,16 +26,7 @@ async def _start_real_weather_server():
         """Look up the current weather for a city."""
         return f"It is sunny and 72F in {city}."
 
-    port = _free_port()
-    app = server.streamable_http_app(host="127.0.0.1")
-    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error", lifespan="on")
-    uv_server = uvicorn.Server(config)
-    task = asyncio.create_task(uv_server.serve())
-    for _ in range(100):
-        if uv_server.started:
-            break
-        await asyncio.sleep(0.05)
-    return f"http://127.0.0.1:{port}/mcp", uv_server, task
+    return server
 
 
 class _TwoHopWeatherProvider(LLMProvider):
@@ -75,16 +55,16 @@ class _TwoHopWeatherProvider(LLMProvider):
 async def test_agent_loop_calls_a_real_mcp_tool_end_to_end(app_and_client):
     _, _, session_local = app_and_client
     db = session_local()
-    url, uv_server, task = await _start_real_weather_server()
+    running = await start_mcp_test_server(_build_weather_server())
     try:
         server = ToolServer(
             name="weather",
             transport="streamable_http",
             runtime_backend="external",
             launch_spec_json={},
-            allowed_endpoint=url,
+            allowed_endpoint=running.url,
             enabled=True,
-            live_endpoint=url,
+            live_endpoint=running.url,
         )
         db.add(server)
         db.commit()
@@ -115,6 +95,5 @@ async def test_agent_loop_calls_a_real_mcp_tool_end_to_end(app_and_client):
         assert "sunny" in result.tool_traces[0].result_text
         assert "sunny" in result.response
     finally:
-        uv_server.should_exit = True
-        await task
+        await running.stop()
         db.close()

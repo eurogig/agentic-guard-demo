@@ -52,6 +52,11 @@ export const api = {
     }),
   logout: () => request<{ ok: boolean }>('/admin/auth/logout', { method: 'POST' }),
   me: () => request<{ username: string }>('/admin/auth/me'),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    request<{ ok: boolean }>('/admin/auth/password', {
+      method: 'PUT',
+      body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+    }),
 
   // --- admin: branding ---
   getAdminBranding: () => request<Branding & { system_prompt?: string }>('/admin/config/branding'),

@@ -12,8 +12,12 @@ interface Message {
 
 const SESSION_STORAGE_KEY = 'agd_chat_session_id'
 
-export default function ChatWidget() {
-  const [open, setOpen] = useState(false)
+interface Props {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}
+
+export default function ChatWidget({ open, onOpenChange }: Props) {
   const [messages, setMessages] = useState<Message[]>([])
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
@@ -63,7 +67,7 @@ export default function ChatWidget() {
   if (!open) {
     return (
       <button
-        onClick={() => setOpen(true)}
+        onClick={() => onOpenChange(true)}
         className="btn-primary fixed right-6 bottom-6 z-40 flex h-14 w-14 items-center justify-center rounded-full text-white shadow-lg transition-transform hover:scale-105"
         aria-label="Open chat"
       >
@@ -76,7 +80,7 @@ export default function ChatWidget() {
     <div className="fixed right-6 bottom-6 z-40 flex h-[32rem] w-96 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">
       <div className="btn-primary flex items-center justify-between px-4 py-3 text-white">
         <span className="font-medium">Ask our assistant</span>
-        <button onClick={() => setOpen(false)} aria-label="Close chat">
+        <button onClick={() => onOpenChange(false)} aria-label="Close chat">
           <X size={18} />
         </button>
       </div>

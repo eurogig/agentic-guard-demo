@@ -26,14 +26,7 @@ router = APIRouter(prefix="/api/public", tags=["public"])
 def get_branding(db: Session = Depends(get_db)) -> BrandingOut:
     cfg = AppConfig.get_singleton(db)
     db.commit()
-    return BrandingOut(
-        business_name=cfg.business_name,
-        tagline=cfg.tagline,
-        hero_text=cfg.hero_text,
-        hero_image_url=cfg.hero_image_url,
-        logo_url=cfg.logo_url,
-        theme=cfg.theme,
-    )
+    return BrandingOut.from_config(cfg)
 
 
 @router.get("/demo-prompts", response_model=list[DemoPromptPublicOut])

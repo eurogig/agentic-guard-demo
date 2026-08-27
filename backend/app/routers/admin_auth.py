@@ -6,11 +6,12 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.db.deps import get_db
 from app.db.models.auth import AdminUser
-from app.schemas.auth import AdminMeResponse, LoginRequest
+from app.schemas.auth import AdminMeResponse, ChangePasswordRequest, LoginRequest
 from app.security.auth import (
     SESSION_COOKIE_NAME,
     create_session_token,
     get_current_admin,
+    hash_password,
     verify_password,
 )
 
@@ -48,3 +49,19 @@ def logout(response: Response) -> dict:
 @router.get("/me")
 def me(user: AdminUser = Depends(get_current_admin)) -> AdminMeResponse:
     return AdminMeResponse(username=user.username)
+
+
+@router.put("/password")
+def change_password(
+    payload: ChangePasswordRequest,
+    db: Session = Depends(get_db),
+    user: AdminUser = Depends(get_current_admin),
+) -> dict:
+    # Requires the CURRENT password even though the caller already has a
+    # valid session — a stolen/left-open session cookie shouldn't be enough
+    # on its own to lock the real admin out by changing their password.
+    if not verify_password(payload.current_password, user.password_hash):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Current password is incorrect")
+    user.password_hash = hash_password(payload.new_password)
+    db.commit()
+    return {"ok": True}

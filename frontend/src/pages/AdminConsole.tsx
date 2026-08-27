@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import ErrorBoundary from '../components/ErrorBoundary'
 import BrandingTab from '../components/admin/BrandingTab'
+import ChangePasswordForm from '../components/admin/ChangePasswordForm'
 import LlmTab from '../components/admin/LlmTab'
 import PromptsTab from '../components/admin/PromptsTab'
 import RagTab from '../components/admin/RagTab'
@@ -71,6 +72,7 @@ export default function AdminConsole() {
           >
             <LogOut size={14} /> Sign out
           </button>
+          <ChangePasswordForm />
         </div>
       </aside>
 
