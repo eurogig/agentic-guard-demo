@@ -20,6 +20,7 @@ import sys
 from app.db.base import SessionLocal
 from app.db.migrate import run_migrations
 from app.db.models.auth import AdminUser
+from app.db.seed import seed_demo_prompts
 from app.security.auth import hash_password
 
 _MIN_PASSPHRASE_LEN = 12
@@ -66,6 +67,17 @@ def migrate() -> int:
     return 0
 
 
+def seed_demo() -> int:
+    run_migrations()
+    db = SessionLocal()
+    try:
+        inserted = seed_demo_prompts(db)
+        print(f"Seeded {inserted} demo prompt(s) (existing titles were left untouched).")
+        return 0
+    finally:
+        db.close()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -73,12 +85,15 @@ def main() -> int:
     create.add_argument("--username", required=True)
     create.add_argument("--setup-token", required=True, dest="setup_credential")
     sub.add_parser("migrate", help="Apply any pending Alembic migrations (also run automatically by create-admin)")
+    sub.add_parser("seed-demo", help="Seed the default demo-prompt library (idempotent, safe to re-run)")
     args = parser.parse_args()
 
     if args.command == "create-admin":
         return create_admin(args.username, args.setup_credential)
     if args.command == "migrate":
         return migrate()
+    if args.command == "seed-demo":
+        return seed_demo()
     parser.print_help()
     return 1
 
