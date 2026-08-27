@@ -1,0 +1,122 @@
+import { useEffect, useState } from 'react'
+import { api } from '../../services/api'
+import type { GuardrailConfigOut } from '../../types'
+
+const CHECKPOINTS = ['input', 'output', 'tool_result', 'rag_ingestion']
+
+export default function SecurityTab() {
+  const [cfg, setCfg] = useState<GuardrailConfigOut | null>(null)
+  const [lakeraKey, setLakeraKey] = useState('')
+  const [lakeraProjectId, setLakeraProjectId] = useState('')
+  const [saved, setSaved] = useState(false)
+
+  function refresh() {
+    api.getSecurityConfig().then(setCfg)
+  }
+  useEffect(refresh, [])
+
+  if (!cfg) return null
+
+  function setProvider(provider: string) {
+    setCfg((c) => (c ? { ...c, provider } : c))
+    setSaved(false)
+  }
+
+  function setMode(checkpoint: string, mode: string) {
+    setCfg((c) => (c ? { ...c, mode_per_checkpoint: { ...c.mode_per_checkpoint, [checkpoint]: mode } } : c))
+    setSaved(false)
+  }
+
+  async function save() {
+    if (!cfg) return
+    await api.updateSecurityConfig({
+      provider: cfg.provider,
+      enabled_checkpoints: cfg.enabled_checkpoints,
+      mode_per_checkpoint: cfg.mode_per_checkpoint,
+      lakera_api_key: lakeraKey || undefined,
+      lakera_project_id: lakeraProjectId || undefined,
+    })
+    setLakeraKey('')
+    setSaved(true)
+    refresh()
+  }
+
+  return (
+    <div className="max-w-2xl space-y-6">
+      <h2 className="text-lg font-semibold">Security / Guardrails</h2>
+
+      <div>
+        <label className="mb-1 block text-sm font-medium text-slate-600">Guardrail provider</label>
+        <div className="flex gap-2">
+          {['none', 'lakera'].map((p) => (
+            <button
+              key={p}
+              onClick={() => setProvider(p)}
+              className={`rounded-md border px-3 py-1.5 text-sm capitalize ${
+                cfg.provider === p ? 'border-primary bg-slate-100 font-medium' : 'border-slate-200'
+              }`}
+            >
+              {p}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {cfg.provider === 'lakera' && (
+        <div className="space-y-2 rounded-md border border-slate-200 p-4">
+          <label className="block text-sm text-slate-600">
+            Lakera API key {cfg.has_lakera_key && <span className="text-emerald-600">(set ✓)</span>}
+            <input
+              type="password"
+              value={lakeraKey}
+              onChange={(e) => setLakeraKey(e.target.value)}
+              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+            />
+          </label>
+          <label className="block text-sm text-slate-600">
+            Lakera project ID (optional)
+            <input
+              value={lakeraProjectId}
+              onChange={(e) => setLakeraProjectId(e.target.value)}
+              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+            />
+          </label>
+        </div>
+      )}
+
+      <div>
+        <h3 className="mb-2 text-sm font-medium text-slate-600">Block vs. monitor, per checkpoint</h3>
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="text-left text-slate-500">
+              <th className="pb-2">Checkpoint</th>
+              <th className="pb-2">Mode</th>
+            </tr>
+          </thead>
+          <tbody>
+            {CHECKPOINTS.map((cp) => (
+              <tr key={cp} className="border-t border-slate-100">
+                <td className="py-2 capitalize">{cp.replace('_', ' ')}</td>
+                <td className="py-2">
+                  <select
+                    value={cfg.mode_per_checkpoint[cp] ?? 'monitor'}
+                    onChange={(e) => setMode(cp, e.target.value)}
+                    className="rounded-md border border-slate-300 px-2 py-1 text-sm"
+                  >
+                    <option value="block">Block</option>
+                    <option value="monitor">Monitor</option>
+                  </select>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <button onClick={save} className="btn-primary rounded-md px-4 py-2 text-sm text-white">
+        Save
+      </button>
+      {saved && <span className="ml-3 text-sm text-emerald-600">Saved</span>}
+    </div>
+  )
+}

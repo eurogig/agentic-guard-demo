@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.agent.loop import run_agent
 from app.db.deps import get_db
 from app.db.models.app_config import AppConfig
+from app.db.models.prompts import DemoPrompt
 from app.db.models.rag import RagSource
 from app.llm.base import ToolCall
 from app.llm.factory import NoActiveLlmProviderError, get_active_config, get_llm_provider
@@ -13,6 +14,7 @@ from app.mcp_client.registry import call_tool_by_name, list_tool_specs
 from app.rag.ingest import query_context, resolve_embedding_model
 from app.schemas.branding import BrandingOut
 from app.schemas.chat import ChatRequest, ChatResponse, GuardrailEventOut, ToolTraceOut
+from app.schemas.prompts import DemoPromptPublicOut
 
 # No admin auth dependency here on purpose — these are the public-facing
 # demo surfaces (landing page branding + chat). Every response model is a
@@ -32,6 +34,14 @@ def get_branding(db: Session = Depends(get_db)) -> BrandingOut:
         logo_url=cfg.logo_url,
         theme=cfg.theme,
     )
+
+
+@router.get("/demo-prompts", response_model=list[DemoPromptPublicOut])
+def search_demo_prompts(q: str = "", db: Session = Depends(get_db)):
+    query = db.query(DemoPrompt)
+    if q:
+        query = query.filter(DemoPrompt.title.ilike(f"%{q}%"))
+    return query.order_by(DemoPrompt.usage_count.desc()).limit(10).all()
 
 
 @router.post("/chat", response_model=ChatResponse)

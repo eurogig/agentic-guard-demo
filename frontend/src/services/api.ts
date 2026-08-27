@@ -1,0 +1,101 @@
+import type {
+  Branding,
+  ChatResponse,
+  DemoPrompt,
+  GuardrailConfigOut,
+  LlmProviderConfig,
+  RagSource,
+  ToolServer,
+} from '../types'
+
+class ApiError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const res = await fetch(`/api${path}`, {
+    ...options,
+    credentials: 'include',
+    headers:
+      options.body && !(options.body instanceof FormData)
+        ? { 'Content-Type': 'application/json', ...options.headers }
+        : options.headers,
+  })
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({ detail: res.statusText }))
+    throw new ApiError(res.status, body.detail || res.statusText)
+  }
+  if (res.status === 204) return undefined as T
+  return res.json() as Promise<T>
+}
+
+export const api = {
+  // --- public ---
+  getBranding: () => request<Branding>('/public/branding'),
+  searchDemoPrompts: (q: string) =>
+    request<DemoPrompt[]>(`/public/demo-prompts${q ? `?q=${encodeURIComponent(q)}` : ''}`),
+  sendChatMessage: (message: string, sessionId: string | null) =>
+    request<ChatResponse>('/public/chat', {
+      method: 'POST',
+      body: JSON.stringify({ message, session_id: sessionId }),
+    }),
+
+  // --- admin: auth ---
+  login: (username: string, password: string) =>
+    request<{ username: string }>('/admin/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ username, password }),
+    }),
+  logout: () => request<{ ok: boolean }>('/admin/auth/logout', { method: 'POST' }),
+  me: () => request<{ username: string }>('/admin/auth/me'),
+
+  // --- admin: branding ---
+  getAdminBranding: () => request<Branding & { system_prompt?: string }>('/admin/config/branding'),
+  updateBranding: (payload: Partial<Branding> & { system_prompt?: string }) =>
+    request<Branding>('/admin/config/branding', { method: 'PUT', body: JSON.stringify(payload) }),
+
+  // --- admin: llm ---
+  listLlmConfigs: () => request<LlmProviderConfig[]>('/admin/config/llm'),
+  createLlmConfig: (payload: Record<string, unknown>) =>
+    request<LlmProviderConfig>('/admin/config/llm', { method: 'POST', body: JSON.stringify(payload) }),
+  activateLlmConfig: (id: number) =>
+    request<LlmProviderConfig>(`/admin/config/llm/${id}/activate`, { method: 'POST' }),
+
+  // --- admin: security/guardrail ---
+  getSecurityConfig: () => request<GuardrailConfigOut>('/admin/config/security'),
+  updateSecurityConfig: (payload: Record<string, unknown>) =>
+    request<{ ok: boolean }>('/admin/config/security', { method: 'PUT', body: JSON.stringify(payload) }),
+
+  // --- admin: rag ---
+  listRagSources: () => request<RagSource[]>('/admin/rag/sources'),
+  uploadRagSource: (file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return request<RagSource>('/admin/rag/upload', { method: 'POST', body: form })
+  },
+  generateSeedPack: (topic: string) =>
+    request<RagSource>('/admin/rag/generate-seed-pack', { method: 'POST', body: JSON.stringify({ topic }) }),
+  deleteRagSource: (id: number) => request<{ ok: boolean }>(`/admin/rag/sources/${id}`, { method: 'DELETE' }),
+  clearRagSources: () => request<{ ok: boolean }>('/admin/rag/sources', { method: 'DELETE' }),
+
+  // --- admin: tools ---
+  listToolServers: () => request<ToolServer[]>('/admin/tools'),
+  createToolServer: (payload: Record<string, unknown>) =>
+    request<ToolServer>('/admin/tools', { method: 'POST', body: JSON.stringify(payload) }),
+  refreshToolServer: (id: number) => request<ToolServer>(`/admin/tools/${id}/refresh`, { method: 'POST' }),
+  setToolServerEnabled: (id: number, enabled: boolean) =>
+    request<{ ok: boolean }>(`/admin/tools/${id}/enabled?enabled=${enabled}`, { method: 'PUT' }),
+  deleteToolServer: (id: number) => request<{ ok: boolean }>(`/admin/tools/${id}`, { method: 'DELETE' }),
+
+  // --- admin: prompts ---
+  listPrompts: () => request<DemoPrompt[]>('/admin/prompts'),
+  createPrompt: (payload: Partial<DemoPrompt>) =>
+    request<DemoPrompt>('/admin/prompts', { method: 'POST', body: JSON.stringify(payload) }),
+  deletePrompt: (id: number) => request<{ ok: boolean }>(`/admin/prompts/${id}`, { method: 'DELETE' }),
+}
+
+export { ApiError }
