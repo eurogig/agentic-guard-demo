@@ -1,21 +1,11 @@
 import { ChevronDown, ShieldAlert, ShieldCheck, Wrench, X } from 'lucide-react'
+import { formatCheckpoint } from '../lib/checkpoints'
 import type { GuardrailEvent, ToolTrace } from '../types'
 
 interface Props {
   events: GuardrailEvent[]
   toolTraces: ToolTrace[]
   onClose: () => void
-}
-
-const CHECKPOINT_LABELS: Record<string, string> = {
-  input: 'Your message',
-  output: 'Assistant response',
-  tool_result: 'Tool result',
-  rag_ingestion: 'Document ingestion',
-}
-
-function checkpointLabel(checkpoint: string): string {
-  return CHECKPOINT_LABELS[checkpoint] ?? checkpoint
 }
 
 function eventSummary(e: GuardrailEvent): { text: string; tone: 'ok' | 'warn' | 'block' } {
@@ -66,7 +56,7 @@ export default function GuardrailOverlay({ events, toolTraces, onClose }: Props)
                 <div className="flex items-start gap-2">
                   <Icon size={16} className={`mt-0.5 shrink-0 ${style.iconColor}`} />
                   <div className="flex-1">
-                    <div className="font-medium">{checkpointLabel(e.checkpoint)}</div>
+                    <div className="font-medium">{formatCheckpoint(e.checkpoint)}</div>
                     <div className="text-slate-600">{summary.text}</div>
                     <div className="mt-0.5 text-xs text-slate-400">
                       {e.provider} · {e.mode} mode

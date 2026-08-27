@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react'
+import { CHECKPOINTS, formatCheckpoint } from '../../lib/checkpoints'
 import { api } from '../../services/api'
 import type { GuardrailConfigOut } from '../../types'
-
-const CHECKPOINTS = ['input', 'output', 'tool_result', 'rag_ingestion']
 
 export default function SecurityTab() {
   const [cfg, setCfg] = useState<GuardrailConfigOut | null>(null)
@@ -96,7 +95,7 @@ export default function SecurityTab() {
           <tbody>
             {CHECKPOINTS.map((cp) => (
               <tr key={cp} className="border-t border-slate-100">
-                <td className="py-2 capitalize">{cp.replace('_', ' ')}</td>
+                <td className="py-2">{formatCheckpoint(cp)}</td>
                 <td className="py-2">
                   <select
                     value={cfg.mode_per_checkpoint[cp] ?? 'monitor'}
