@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
-from app.routers import admin_auth, admin_config, admin_rag, public_chat
+from app.routers import admin_auth, admin_config, admin_rag, admin_tools, public_chat
 
 
 def create_app() -> FastAPI:
@@ -23,6 +23,7 @@ def create_app() -> FastAPI:
     app.include_router(admin_auth.router)
     app.include_router(admin_config.router)
     app.include_router(admin_rag.router)
+    app.include_router(admin_tools.router)
 
     @app.get("/api/health")
     def health() -> dict:

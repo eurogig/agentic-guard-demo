@@ -7,7 +7,9 @@ from app.agent.loop import run_agent
 from app.db.deps import get_db
 from app.db.models.app_config import AppConfig
 from app.db.models.rag import RagSource
+from app.llm.base import ToolCall
 from app.llm.factory import NoActiveLlmProviderError, get_active_config, get_llm_provider
+from app.mcp_client.registry import call_tool_by_name, list_tool_specs
 from app.rag.ingest import query_context, resolve_embedding_model
 from app.schemas.branding import BrandingOut
 from app.schemas.chat import ChatRequest, ChatResponse, GuardrailEventOut, ToolTraceOut
@@ -48,8 +50,11 @@ async def chat(payload: ChatRequest, db: Session = Depends(get_db)) -> ChatRespo
         async def rag_query_fn(query_text: str) -> str | None:
             return await query_context(provider, embedding_model, query_text)
 
-    # Tool wiring (MCP client + registered tool_servers) lands in Phase 4;
-    # until then this is ordinary guardrailed, memory-having, RAG-aware chat.
+    tools = list_tool_specs(db) or None
+
+    async def tool_executor(call: ToolCall) -> tuple[str, bool]:
+        return await call_tool_by_name(db, call)
+
     result = await run_agent(
         db=db,
         session_id=payload.session_id,
@@ -57,8 +62,8 @@ async def chat(payload: ChatRequest, db: Session = Depends(get_db)) -> ChatRespo
         provider=provider,
         model=llm_config.model,
         temperature=llm_config.temperature,
-        tools=None,
-        tool_executor=None,
+        tools=tools,
+        tool_executor=tool_executor if tools else None,
         rag_query_fn=rag_query_fn,
     )
 

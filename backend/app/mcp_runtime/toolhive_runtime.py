@@ -1,0 +1,94 @@
+"""ToolHive backend — shells out to the `thv` CLI (verified against a real
+local ToolHive install: `thv run`, `thv status --format json`, `thv rm`).
+ToolHive itself launches MCP servers as sandboxed Docker/Podman containers
+(network isolation, permission profiles) and bridges stdio-transport
+servers to an HTTP/SSE proxy — this class just drives that CLI, it doesn't
+reimplement any of the sandboxing.
+
+All subprocess calls use `asyncio.create_subprocess_exec` with an argument
+list — never `shell=True` or string interpolation — so there's no
+command-injection surface even though `spec.name`/`spec.image`/volume paths
+ultimately originate from admin input (validated further upstream in
+routers/admin_tools.py, but defense in depth here costs nothing).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+
+from app.mcp_runtime.base import RuntimeEndpoint, ServerSpec, ToolRuntime
+
+_PROXY_MODE_TO_TRANSPORT = {
+    "streamable-http": "streamable_http",
+    "sse": "sse",
+}
+
+
+class ToolHiveError(RuntimeError):
+    pass
+
+
+async def _run(*args: str) -> tuple[int, str, str]:
+    proc = await asyncio.create_subprocess_exec(
+        "thv", *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+    )
+    stdout, stderr = await proc.communicate()
+    return proc.returncode or 0, stdout.decode(errors="replace"), stderr.decode(errors="replace")
+
+
+class ToolHiveRuntime(ToolRuntime):
+    @property
+    def isolation_level(self) -> str:
+        return "ToolHive: sandboxed container (network isolation + permission profile enforced by ToolHive)"
+
+    async def launch(self, spec: ServerSpec) -> RuntimeEndpoint:
+        args = ["run", "--name", spec.name]
+        if not spec.network_isolation:
+            args.append("--isolate-network=false")
+        if spec.permission_profile:
+            args += ["--permission-profile", spec.permission_profile]
+        for host_path, container_path in spec.volumes:
+            args += ["--volume", f"{host_path}:{container_path}"]
+        args.append(spec.image)
+        if spec.args:
+            args.append("--")
+            args += spec.args
+
+        code, _out, err = await _run(*args)
+        if code != 0:
+            raise ToolHiveError(f"`thv run` failed for {spec.name!r}: {err.strip()}")
+
+        return await self._read_endpoint(spec.name)
+
+    async def _read_endpoint(self, name: str) -> RuntimeEndpoint:
+        code, out, err = await _run("status", name, "--format", "json")
+        if code != 0:
+            raise ToolHiveError(f"`thv status` failed for {name!r}: {err.strip()}")
+        data = json.loads(out)
+        proxy_mode = data.get("proxy_mode") or data.get("transport") or "streamable-http"
+        transport = _PROXY_MODE_TO_TRANSPORT.get(proxy_mode, "streamable_http")
+        url = data.get("url") or ""
+        if not url:
+            raise ToolHiveError(f"ToolHive workload {name!r} has no endpoint URL yet (status: {data.get('status')})")
+        return RuntimeEndpoint(url=url, transport=transport, handle=name)
+
+    async def teardown(self, handle: str) -> None:
+        code, _out, err = await _run("rm", handle)
+        if code != 0 and "not found" not in err.lower():
+            raise ToolHiveError(f"`thv rm` failed for {handle!r}: {err.strip()}")
+
+    async def status(self, handle: str) -> str:
+        code, out, _err = await _run("status", handle, "--format", "json")
+        if code != 0:
+            return "unknown"
+        try:
+            data = json.loads(out)
+        except json.JSONDecodeError:
+            return "unknown"
+        raw_status = data.get("status", "")
+        if raw_status == "running":
+            return "running"
+        if raw_status in ("stopped", "error"):
+            return "stopped"
+        return "unknown"
