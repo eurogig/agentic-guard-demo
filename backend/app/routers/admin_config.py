@@ -6,8 +6,8 @@ from sqlalchemy.orm import Session
 from app.db.deps import get_db
 from app.db.models.app_config import AppConfig, Credential
 from app.db.models.auth import AdminUser
-from app.db.models.guardrail import GuardrailConfig
 from app.db.models.llm import LlmProviderConfig
+from app.guardrails.factory import get_guardrail_config
 from app.schemas.branding import BrandingOut, BrandingUpdate
 from app.schemas.llm import LlmProviderConfigCreate, LlmProviderConfigOut
 from app.security.auth import get_current_admin
@@ -112,10 +112,8 @@ def activate_llm_config(config_id: int, db: Session = Depends(get_db), _: AdminU
 
 @router.get("/security")
 def get_security_config(db: Session = Depends(get_db), _: AdminUser = Depends(get_current_admin)) -> dict:
-    cfg = db.get(GuardrailConfig, 1) or GuardrailConfig(id=1)
-    if cfg.id is None:
-        db.add(cfg)
-        db.commit()
+    cfg = get_guardrail_config(db)
+    db.commit()
     return {
         "provider": cfg.provider,
         "enabled_checkpoints": cfg.enabled_checkpoints,
@@ -128,10 +126,7 @@ def get_security_config(db: Session = Depends(get_db), _: AdminUser = Depends(ge
 def update_security_config(
     payload: dict, db: Session = Depends(get_db), _: AdminUser = Depends(get_current_admin)
 ) -> dict:
-    cfg = db.get(GuardrailConfig, 1)
-    if cfg is None:
-        cfg = GuardrailConfig(id=1)
-        db.add(cfg)
+    cfg = get_guardrail_config(db)
     if "provider" in payload:
         cfg.provider = payload["provider"]
     if "enabled_checkpoints" in payload:

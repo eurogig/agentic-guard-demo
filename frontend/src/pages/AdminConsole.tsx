@@ -1,6 +1,7 @@
 import { LogOut } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import ErrorBoundary from '../components/ErrorBoundary'
 import BrandingTab from '../components/admin/BrandingTab'
 import LlmTab from '../components/admin/LlmTab'
 import PromptsTab from '../components/admin/PromptsTab'
@@ -74,7 +75,9 @@ export default function AdminConsole() {
       </aside>
 
       <main className="flex-1 p-8">
-        <ActiveTab />
+        <ErrorBoundary key={tab} label={`The "${TABS.find((t) => t.key === tab)!.label}" tab hit an error.`}>
+          <ActiveTab />
+        </ErrorBoundary>
       </main>
     </div>
   )
