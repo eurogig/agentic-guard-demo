@@ -62,14 +62,29 @@ export default function ToolsTab() {
             </button>
           ))}
         </div>
-        {backend !== 'external' ? (
+        {backend === 'toolhive' && (
+          <div>
+            <input
+              value={image}
+              onChange={(e) => setImage(e.target.value)}
+              placeholder="e.g. filesystem, ghcr.io/example/mcp-server:latest, or uvx://mcp-server-git"
+              className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+            />
+            <p className="mt-1 text-xs text-slate-400">
+              ToolHive accepts a registry name, a full container image, or a protocol scheme
+              (uvx://, npx://, go://).
+            </p>
+          </div>
+        )}
+        {backend === 'docker' && (
           <input
             value={image}
             onChange={(e) => setImage(e.target.value)}
             placeholder="Image, e.g. mcp/filesystem:latest"
             className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
           />
-        ) : (
+        )}
+        {backend === 'external' && (
           <input
             value={endpoint}
             onChange={(e) => setEndpoint(e.target.value)}
