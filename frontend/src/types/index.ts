@@ -41,6 +41,7 @@ export interface ChatResponse {
   session_id: string
   response: string
   stopped_reason: string
+  session_reset: boolean
   guardrail_events: GuardrailEvent[]
   tool_traces: ToolTrace[]
 }
@@ -73,6 +74,7 @@ export interface GuardrailConfigOut {
   enabled_checkpoints: string[]
   mode_per_checkpoint: Record<string, string>
   has_lakera_key: boolean
+  session_idle_timeout_minutes: number
 }
 
 export interface RagSource {

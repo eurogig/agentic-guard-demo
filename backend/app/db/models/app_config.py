@@ -110,6 +110,11 @@ class AppConfig(Base, TimestampMixin):
     # so an SE can crank iterations up for an elaborate multi-tool demo.
     agent_max_iterations: Mapped[int] = mapped_column(Integer, default=6, nullable=False)
     agent_timeout_seconds: Mapped[int] = mapped_column(Integer, default=45, nullable=False)
+    # A session whose last activity is older than this starts a fresh
+    # conversation on the next message rather than reloading stale history —
+    # there was previously no expiry at all (a session lived forever once
+    # created). See app/agent/history.py for the reset logic.
+    session_idle_timeout_minutes: Mapped[int] = mapped_column(Integer, default=30, nullable=False)
 
     @classmethod
     def get_singleton(cls, db: Session) -> "AppConfig":

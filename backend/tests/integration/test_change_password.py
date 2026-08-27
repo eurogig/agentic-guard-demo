@@ -35,7 +35,5 @@ def test_change_password_then_login_with_new_password(app_and_client, admin_clie
     assert old_login.status_code == 401
 
     # new password works
-    new_login = client.post(
-        "/api/admin/auth/login", json={"username": "admin", "password": "a-brand-new-passphrase"}
-    )
+    new_login = client.post("/api/admin/auth/login", json={"username": "admin", "password": "a-brand-new-passphrase"})
     assert new_login.status_code == 200

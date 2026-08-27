@@ -26,6 +26,11 @@ export default function SecurityTab() {
     setSaved(false)
   }
 
+  function setIdleTimeout(minutes: number) {
+    setCfg((c) => (c ? { ...c, session_idle_timeout_minutes: minutes } : c))
+    setSaved(false)
+  }
+
   async function save() {
     if (!cfg) return
     await api.updateSecurityConfig({
@@ -34,6 +39,7 @@ export default function SecurityTab() {
       mode_per_checkpoint: cfg.mode_per_checkpoint,
       lakera_api_key: lakeraKey || undefined,
       lakera_project_id: lakeraProjectId || undefined,
+      session_idle_timeout_minutes: cfg.session_idle_timeout_minutes,
     })
     setLakeraKey('')
     setSaved(true)
@@ -110,6 +116,23 @@ export default function SecurityTab() {
             ))}
           </tbody>
         </table>
+      </div>
+
+      <div>
+        <label className="mb-1 block text-sm font-medium text-slate-600">
+          Session idle timeout (minutes)
+        </label>
+        <p className="mb-1 text-xs text-slate-400">
+          A conversation left idle longer than this starts fresh on the next message instead of
+          reloading its history.
+        </p>
+        <input
+          type="number"
+          min={1}
+          value={cfg.session_idle_timeout_minutes}
+          onChange={(e) => setIdleTimeout(Number(e.target.value))}
+          className="w-32 rounded-md border border-slate-300 px-3 py-2 text-sm"
+        />
       </div>
 
       <button onClick={save} className="btn-primary rounded-md px-4 py-2 text-sm text-white">

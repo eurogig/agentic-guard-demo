@@ -1,11 +1,11 @@
-import { AlertTriangle, MessageCircle, Send, ShieldCheck, X } from 'lucide-react'
+import { AlertTriangle, MessageCircle, RotateCcw, Send, ShieldCheck, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../services/api'
 import type { ChatResponse, DemoPrompt } from '../types'
 import GuardrailOverlay from './GuardrailOverlay'
 
 interface Message {
-  role: 'user' | 'assistant'
+  role: 'user' | 'assistant' | 'system'
   content: string
   result?: ChatResponse
 }
@@ -56,12 +56,25 @@ export default function ChatWidget({ open, onOpenChange }: Props) {
       const result = await api.sendChatMessage(message, sessionId.current)
       sessionId.current = result.session_id
       sessionStorage.setItem(SESSION_STORAGE_KEY, result.session_id)
-      setMessages((prev) => [...prev, { role: 'assistant', content: result.response, result }])
+      setMessages((prev) => [
+        ...prev,
+        ...(result.session_reset
+          ? [{ role: 'system' as const, content: 'Started a new conversation — the previous one had been idle too long.' }]
+          : []),
+        { role: 'assistant', content: result.response, result },
+      ])
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong')
     } finally {
       setSending(false)
     }
+  }
+
+  function newConversation() {
+    sessionId.current = null
+    sessionStorage.removeItem(SESSION_STORAGE_KEY)
+    setMessages([])
+    setError(null)
   }
 
   if (!open) {
@@ -80,9 +93,20 @@ export default function ChatWidget({ open, onOpenChange }: Props) {
     <div className="fixed right-6 bottom-6 z-40 flex h-[32rem] w-96 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">
       <div className="btn-primary flex items-center justify-between px-4 py-3 text-white">
         <span className="font-medium">Ask our assistant</span>
-        <button onClick={() => onOpenChange(false)} aria-label="Close chat">
-          <X size={18} />
-        </button>
+        <div className="flex items-center gap-3">
+          <button
+            onClick={newConversation}
+            aria-label="Start a new conversation"
+            title="Start a new conversation"
+            disabled={messages.length === 0}
+            className="disabled:opacity-40"
+          >
+            <RotateCcw size={16} />
+          </button>
+          <button onClick={() => onOpenChange(false)} aria-label="Close chat">
+            <X size={18} />
+          </button>
+        </div>
       </div>
 
       <div className="flex-1 space-y-3 overflow-y-auto p-3">
@@ -91,26 +115,32 @@ export default function ChatWidget({ open, onOpenChange }: Props) {
             Ask a question, or try one of the suggested prompts as you type.
           </p>
         )}
-        {messages.map((m, i) => (
-          <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-            <div
-              className={`max-w-[85%] rounded-lg px-3 py-2 text-sm ${
-                m.role === 'user' ? 'btn-primary text-white' : 'bg-slate-100 text-slate-800'
-              }`}
-            >
-              <p className="whitespace-pre-wrap">{m.content}</p>
-              {m.result && (
-                <button
-                  onClick={() => setOverlayFor(m.result!)}
-                  className="mt-1 flex items-center gap-1 text-xs text-slate-500 underline hover:text-slate-700"
-                >
-                  <ShieldCheck size={12} />
-                  {m.result.guardrail_events.some((e) => e.flagged) ? 'flagged content — details' : 'view trace'}
-                </button>
-              )}
+        {messages.map((m, i) =>
+          m.role === 'system' ? (
+            <div key={i} className="flex justify-center">
+              <span className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-500">{m.content}</span>
             </div>
-          </div>
-        ))}
+          ) : (
+            <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+              <div
+                className={`max-w-[85%] rounded-lg px-3 py-2 text-sm ${
+                  m.role === 'user' ? 'btn-primary text-white' : 'bg-slate-100 text-slate-800'
+                }`}
+              >
+                <p className="whitespace-pre-wrap">{m.content}</p>
+                {m.result && (
+                  <button
+                    onClick={() => setOverlayFor(m.result!)}
+                    className="mt-1 flex items-center gap-1 text-xs text-slate-500 underline hover:text-slate-700"
+                  >
+                    <ShieldCheck size={12} />
+                    {m.result.guardrail_events.some((e) => e.flagged) ? 'flagged content — details' : 'view trace'}
+                  </button>
+                )}
+              </div>
+            </div>
+          ),
+        )}
         {error && (
           <div className="flex items-center gap-1 rounded bg-red-50 p-2 text-xs text-red-700">
             <AlertTriangle size={14} /> {error}

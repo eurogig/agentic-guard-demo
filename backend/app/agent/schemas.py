@@ -23,3 +23,4 @@ class AgentResult:
     tool_traces: list[ToolTrace] = field(default_factory=list)
     guardrail_events: list[GuardrailResult] = field(default_factory=list)
     stopped_reason: str = "final_answer"  # "final_answer" | "max_iterations" | "timeout" | "blocked_input"
+    session_reset: bool = False  # True when the prior session existed but had gone idle past the timeout

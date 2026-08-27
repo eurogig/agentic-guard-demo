@@ -107,12 +107,14 @@ def activate_llm_config(config_id: int, db: Session = Depends(get_db), _: AdminU
 @router.get("/security")
 def get_security_config(db: Session = Depends(get_db), _: AdminUser = Depends(get_current_admin)) -> dict:
     cfg = get_guardrail_config(db)
+    app_config = AppConfig.get_singleton(db)
     db.commit()
     return {
         "provider": cfg.provider,
         "enabled_checkpoints": cfg.enabled_checkpoints,
         "mode_per_checkpoint": cfg.mode_per_checkpoint,
         "has_lakera_key": Credential.exists_for(db, "guardrail:lakera", "api_key"),
+        "session_idle_timeout_minutes": app_config.session_idle_timeout_minutes,
     }
 
 
@@ -133,5 +135,8 @@ def update_security_config(
     lakera_project_id = payload.get("lakera_project_id")
     if lakera_project_id:
         Credential.set_value(db, "guardrail:lakera", "project_id", lakera_project_id, is_secret=False)
+    if "session_idle_timeout_minutes" in payload:
+        app_config = AppConfig.get_singleton(db)
+        app_config.session_idle_timeout_minutes = int(payload["session_idle_timeout_minutes"])
     db.commit()
     return {"ok": True}

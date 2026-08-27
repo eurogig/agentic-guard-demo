@@ -31,5 +31,6 @@ class ChatResponse(BaseModel):
     session_id: str
     response: str
     stopped_reason: str
+    session_reset: bool = False
     guardrail_events: list[GuardrailEventOut] = []
     tool_traces: list[ToolTraceOut] = []

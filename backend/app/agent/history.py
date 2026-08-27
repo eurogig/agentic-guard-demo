@@ -2,38 +2,56 @@
 written to `messages` as it's produced and reloaded by `session_id` on each
 request. Fixes the old app's bug where `session_id` was accepted but never
 used to reconstruct history (every turn was sent to the LLM as if it were
-the first)."""
+the first).
+
+Sessions also expire after `AppConfig.session_idle_timeout_minutes` of
+inactivity (see `get_or_create_session`) — there was previously no expiry
+at all, so a session begun once would keep accumulating and reloading
+history forever if the client kept sending the same session_id.
+"""
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Optional
 
 from sqlalchemy.orm import Session
 
-from app.db.models.common import utcnow
+from app.db.models.common import ensure_aware, utcnow
 from app.db.models.conversation import Message
 from app.db.models.conversation import Session as SessionRow
 from app.llm.base import LLMMessage, ToolCall
 
 
-def get_or_create_session(db: Session, session_id: Optional[str]) -> SessionRow:
+def get_or_create_session(db: Session, session_id: Optional[str], idle_timeout_minutes: int) -> tuple[SessionRow, bool]:
+    """Returns (session, was_reset). `was_reset` is True only when a prior
+    session existed but had gone idle past the timeout — a brand new
+    session (no session_id, or an unrecognized one) is not a "reset"."""
     if session_id:
         row = db.get(SessionRow, session_id)
         if row is not None:
+            if utcnow() - ensure_aware(row.last_active_at) > timedelta(minutes=idle_timeout_minutes):
+                # Expired: a fresh id is required, not a reset last_active_at
+                # on the same row — reusing the same id would mean
+                # load_history() still pulls in all the stale prior messages.
+                fresh = SessionRow()
+                db.add(fresh)
+                db.flush()
+                return fresh, True
             row.last_active_at = utcnow()
             db.flush()
-            return row
+            return row, False
         # Client supplied a session_id we haven't seen (e.g. first message of a
         # new browser tab) — create it with that id rather than silently
         # substituting a different one, so the client's bookkeeping stays valid.
         row = SessionRow(id=session_id)
         db.add(row)
         db.flush()
-        return row
+        return row, False
     row = SessionRow()
     db.add(row)
     db.flush()
-    return row
+    return row, False
 
 
 def load_history(db: Session, session_id: str) -> list[LLMMessage]:

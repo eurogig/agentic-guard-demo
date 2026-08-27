@@ -67,7 +67,7 @@ async def run_agent(
     rag_query_fn: Optional[RagQueryFn] = None,
 ) -> AgentResult:
     app_config = AppConfig.get_singleton(db)
-    session = get_or_create_session(db, session_id)
+    session, was_reset = get_or_create_session(db, session_id, app_config.session_idle_timeout_minutes)
     sid = session.id
 
     history = load_history(db, sid)
@@ -106,6 +106,7 @@ async def run_agent(
             response=BLOCKED_MESSAGE,
             guardrail_events=guardrail_events,
             stopped_reason="blocked_input",
+            session_reset=was_reset,
         )
 
     traces: list[ToolTrace] = []
@@ -172,6 +173,7 @@ async def run_agent(
         tool_traces=traces,
         guardrail_events=guardrail_events,
         stopped_reason=stopped_reason,
+        session_reset=was_reset,
     )
 
 

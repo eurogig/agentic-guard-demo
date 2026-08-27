@@ -74,6 +74,7 @@ async def chat(payload: ChatRequest, db: Session = Depends(get_db)) -> ChatRespo
         session_id=result.session_id,
         response=result.response,
         stopped_reason=result.stopped_reason,
+        session_reset=result.session_reset,
         guardrail_events=[
             GuardrailEventOut(
                 checkpoint=g.checkpoint.value if hasattr(g.checkpoint, "value") else g.checkpoint,
