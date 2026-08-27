@@ -7,13 +7,19 @@ export interface Branding {
   theme: string
 }
 
+export interface DetectorResult {
+  detector_type?: string
+  detected?: boolean
+  confidence?: string | null
+}
+
 export interface GuardrailEvent {
   checkpoint: string
   provider: string
   mode: string
   flagged: boolean
   action: string
-  breakdown: Record<string, unknown>[]
+  breakdown: DetectorResult[]
 }
 
 export interface ToolTrace {

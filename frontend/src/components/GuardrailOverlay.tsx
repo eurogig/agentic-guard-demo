@@ -21,6 +21,27 @@ function eventSummary(e: GuardrailEvent): { text: string; tone: 'ok' | 'warn' | 
   return { text: 'Flagged, but allowed through (monitor mode)', tone: 'warn' }
 }
 
+/** "prompt_attack" -> "Prompt Attack", "pii/credit_card" -> "Pii: Credit Card" —
+ * a generic humanizer since detector-type naming varies by guardrail vendor. */
+function formatDetectorType(raw: string): string {
+  return raw
+    .split('/')
+    .map((part) =>
+      part
+        .split('_')
+        .filter(Boolean)
+        .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+        .join(' '),
+    )
+    .join(': ')
+}
+
+function flaggedCategories(e: GuardrailEvent): string[] {
+  return e.breakdown
+    .filter((d) => d.detected)
+    .map((d) => formatDetectorType(d.detector_type ?? 'unknown'))
+}
+
 function toolStatusSummary(t: ToolTrace): { text: string; tone: 'ok' | 'warn' | 'block' } {
   if (t.status === 'blocked') return { text: 'Result blocked by a guardrail before reaching the model', tone: 'block' }
   if (t.status === 'error') return { text: 'Tool call failed', tone: 'warn' }
@@ -51,6 +72,7 @@ export default function GuardrailOverlay({ events, toolTraces, onClose }: Props)
             const summary = eventSummary(e)
             const style = TONE_STYLES[summary.tone]
             const Icon = style.icon
+            const categories = flaggedCategories(e)
             return (
               <div key={i} className={`rounded border p-2 text-sm ${style.border} ${style.bg}`}>
                 <div className="flex items-start gap-2">
@@ -58,6 +80,13 @@ export default function GuardrailOverlay({ events, toolTraces, onClose }: Props)
                   <div className="flex-1">
                     <div className="font-medium">{formatCheckpoint(e.checkpoint)}</div>
                     <div className="text-slate-600">{summary.text}</div>
+                    {categories.length > 0 && (
+                      <ul className="mt-1 list-disc space-y-0.5 pl-4 text-slate-600">
+                        {categories.map((c, ci) => (
+                          <li key={ci}>{c}</li>
+                        ))}
+                      </ul>
+                    )}
                     <div className="mt-0.5 text-xs text-slate-400">
                       {e.provider} · {e.mode} mode
                     </div>
