@@ -5,7 +5,7 @@ import json
 import pytest
 
 from app.mcp_runtime.base import ServerSpec
-from app.mcp_runtime.toolhive_runtime import ToolHiveError, ToolHiveRuntime
+from app.mcp_runtime.toolhive_cli_runtime import ToolHiveCliRuntime, ToolHiveError
 
 # Loopback test fixture, not external comms — see url_allowlist.py rationale.
 _LOOPBACK = "http"
@@ -27,9 +27,9 @@ async def test_launch_builds_expected_argument_list_no_shell(monkeypatch):
             return 0, json.dumps({"url": _local("127.0.0.1:9999/mcp"), "proxy_mode": "streamable-http"}), ""
         raise AssertionError(f"unexpected thv subcommand: {args}")
 
-    monkeypatch.setattr("app.mcp_runtime.toolhive_runtime._run", fake_run)
+    monkeypatch.setattr("app.mcp_runtime.toolhive_cli_runtime._run", fake_run)
 
-    runtime = ToolHiveRuntime()
+    runtime = ToolHiveCliRuntime()
     spec = ServerSpec(
         name="filesystem",
         image="mcp/filesystem:latest",
@@ -72,8 +72,8 @@ async def test_launch_passes_isolate_network_false_only_when_disabled(monkeypatc
             return 0, "", ""
         return 0, json.dumps({"url": _local("x/mcp"), "proxy_mode": "streamable-http"}), ""
 
-    monkeypatch.setattr("app.mcp_runtime.toolhive_runtime._run", fake_run)
-    runtime = ToolHiveRuntime()
+    monkeypatch.setattr("app.mcp_runtime.toolhive_cli_runtime._run", fake_run)
+    runtime = ToolHiveCliRuntime()
     await runtime.launch(ServerSpec(name="s", image="img", network_isolation=False))
     assert "--isolate-network=false" in seen["run_args"]
 
@@ -83,8 +83,8 @@ async def test_launch_raises_on_nonzero_exit(monkeypatch):
     async def fake_run(*args):
         return 1, "", "image not found"
 
-    monkeypatch.setattr("app.mcp_runtime.toolhive_runtime._run", fake_run)
-    runtime = ToolHiveRuntime()
+    monkeypatch.setattr("app.mcp_runtime.toolhive_cli_runtime._run", fake_run)
+    runtime = ToolHiveCliRuntime()
     with pytest.raises(ToolHiveError, match="image not found"):
         await runtime.launch(ServerSpec(name="s", image="bogus"))
 
@@ -97,8 +97,8 @@ async def test_teardown_calls_rm_and_ignores_not_found(monkeypatch):
         calls.append(args)
         return 1, "", "workload not found"
 
-    monkeypatch.setattr("app.mcp_runtime.toolhive_runtime._run", fake_run)
-    runtime = ToolHiveRuntime()
+    monkeypatch.setattr("app.mcp_runtime.toolhive_cli_runtime._run", fake_run)
+    runtime = ToolHiveCliRuntime()
     await runtime.teardown("gone")  # must not raise
     assert calls == [("rm", "gone")]
 
@@ -108,10 +108,10 @@ async def test_status_maps_thv_statuses(monkeypatch):
     async def fake_run(*args):
         return 0, json.dumps({"status": "running"}), ""
 
-    monkeypatch.setattr("app.mcp_runtime.toolhive_runtime._run", fake_run)
-    runtime = ToolHiveRuntime()
+    monkeypatch.setattr("app.mcp_runtime.toolhive_cli_runtime._run", fake_run)
+    runtime = ToolHiveCliRuntime()
     assert await runtime.status("x") == "running"
 
 
 def test_isolation_level_mentions_sandboxing():
-    assert "sandbox" in ToolHiveRuntime().isolation_level.lower()
+    assert "sandbox" in ToolHiveCliRuntime().isolation_level.lower()

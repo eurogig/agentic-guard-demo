@@ -1,9 +1,17 @@
-"""ToolHive backend — shells out to the `thv` CLI (verified against a real
-local ToolHive install: `thv run`, `thv status --format json`, `thv rm`).
-ToolHive itself launches MCP servers as sandboxed Docker/Podman containers
-(network isolation, permission profiles) and bridges stdio-transport
-servers to an HTTP/SSE proxy — this class just drives that CLI, it doesn't
-reimplement any of the sandboxing.
+"""ToolHive backend, CLI variant — shells out to the `thv` binary (verified
+against a real local ToolHive install: `thv run`, `thv status --format
+json`, `thv rm`). ToolHive itself launches MCP servers as sandboxed
+Docker/Podman containers (network isolation, permission profiles) and
+bridges stdio-transport servers to an HTTP/SSE proxy — this class just
+drives that CLI, it doesn't reimplement any of the sandboxing.
+
+This is the right ToolHive integration mode when our own backend process
+runs directly on a host that already has ToolHive installed (a developer
+machine, or a demo box where an SE runs both natively) — see
+toolhive_api_runtime.py for the mode used when our backend itself runs in
+a container and needs to reach ToolHive as a separate service instead of
+having its CLI available locally. app/mcp_runtime/factory.py picks between
+them based on config.
 
 All subprocess calls use `asyncio.create_subprocess_exec` with an argument
 list — never `shell=True` or string interpolation — so there's no
@@ -37,7 +45,7 @@ async def _run(*args: str) -> tuple[int, str, str]:
     return proc.returncode or 0, stdout.decode(errors="replace"), stderr.decode(errors="replace")
 
 
-class ToolHiveRuntime(ToolRuntime):
+class ToolHiveCliRuntime(ToolRuntime):
     @property
     def isolation_level(self) -> str:
         return "ToolHive: sandboxed container (network isolation + permission profile enforced by ToolHive)"

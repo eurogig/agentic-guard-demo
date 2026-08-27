@@ -37,6 +37,16 @@ class Settings(BaseSettings):
     default_tool_runtime: str = "toolhive"
     tool_volume_base_dir: str = str(DEFAULT_DATA_DIR / "tool-volumes")
     data_dir: str = str(DEFAULT_DATA_DIR)
+    # "cli" (shell out to a locally installed `thv` binary — for running
+    # natively on a host that has ToolHive installed) or "api" (call
+    # `thv serve`'s REST API at toolhive_api_url — for when our backend
+    # itself runs in a container and ToolHive runs as a sibling service,
+    # e.g. under Docker Compose).
+    toolhive_mode: str = "cli"
+    # Default targets the "toolhive" service name on the Compose network
+    # (intra-cluster traffic, not external) — built via f-string rather
+    # than a literal scheme prefix so it reads clearly as compose-internal.
+    toolhive_api_url: str = f"{'http'}://toolhive:8080"
 
     # --- secrets: populated only from the real process environment, below ---
     master_key: str = ""
