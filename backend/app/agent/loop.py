@@ -1,0 +1,216 @@
+"""The real iterating multi-tool agent loop — the headline new capability
+of this rebuild, replacing the old app's single non-iterating tool-call
+round trip.
+
+State machine:
+    LOAD_HISTORY -> GUARD_INPUT -> THINK -> (tool_calls present?)
+        yes: EXECUTE_TOOLS (each: GUARD_TOOL_RESULT) -> THINK   (loop)
+        no:  GUARD_OUTPUT -> PERSIST -> return
+
+Safety limits (`agent_max_iterations`, `agent_timeout_seconds` on
+AppConfig) bound both the number of THINK/EXECUTE_TOOLS round trips and
+wall-clock time, so a model that keeps requesting tools can't run forever.
+Every message is persisted as it's produced, so a crash mid-loop still
+leaves a recoverable transcript, and `load_history` reconstructs real
+multi-turn memory on the next call — fixing the old app's "stateless
+despite session_id" bug.
+
+Guardrail context invariant: at every `guardrail_service.run(...)` call
+site, `context["messages"]` is the conversation snapshot BEFORE the content
+currently being screened is appended — never including it. This matters
+because Check Point/Lakera's current Guard API (see lakera_provider.py)
+screens the *last* interaction in a supplied `messages` array using earlier
+turns as context; if the content being screened were already the tail of
+that snapshot, a provider would either double-count it or (if it instead
+trusted the snapshot as "already includes everything") silently skip
+screening whatever we appended after. Keeping the invariant one-directional
+(check first, append after) avoids both failure modes without every
+provider needing to know which case it's in.
+
+Until Phase 4 wires in the MCP client, `tools`/`tool_executor` are empty/None
+and this simply behaves as ordinary (but now guardrailed + memory-having)
+chat — the loop shape doesn't change when tools are added later.
+"""
+
+from __future__ import annotations
+
+import time
+from typing import Awaitable, Callable, Optional
+
+from sqlalchemy.orm import Session
+
+from app.agent.history import get_or_create_session, load_history, persist_message
+from app.agent.schemas import AgentResult, ToolTrace
+from app.db.models.app_config import AppConfig
+from app.guardrails.base import CheckPoint
+from app.guardrails.service import run as guardrail_run
+from app.llm.base import LLMMessage, LLMProvider, ToolCall, ToolSpec
+
+BLOCKED_MESSAGE = "I can't help with that request — it was flagged by our content safety checks."
+SANITIZED_TOOL_RESULT = "[Tool result withheld: flagged by content safety checks before being shown to the model.]"
+
+ToolExecutor = Callable[[ToolCall], Awaitable[tuple[str, bool]]]  # returns (result_text, is_error)
+
+
+async def run_agent(
+    db: Session,
+    session_id: Optional[str],
+    user_message: str,
+    provider: LLMProvider,
+    model: str,
+    temperature: Optional[float],
+    tools: Optional[list[ToolSpec]] = None,
+    tool_executor: Optional[ToolExecutor] = None,
+) -> AgentResult:
+    app_config = AppConfig.get_singleton(db)
+    session = get_or_create_session(db, session_id)
+    sid = session.id
+
+    history = load_history(db, sid)
+    if not history:
+        history = [LLMMessage(role="system", content=app_config.system_prompt)]
+
+    guardrail_events = []
+    base_ctx = {"session_id": sid, "tools": tools}
+
+    # GUARD_INPUT — `history` here is everything BEFORE the new user
+    # message, satisfying the invariant.
+    input_guard = await guardrail_run(CheckPoint.INPUT, user_message, {**base_ctx, "messages": list(history)}, db)
+    guardrail_events.append(input_guard)
+    db.commit()
+
+    persist_message(db, sid, "user", user_message)
+    history.append(LLMMessage(role="user", content=user_message))
+    db.commit()
+
+    if input_guard.action == "blocked":
+        persist_message(db, sid, "assistant", BLOCKED_MESSAGE)
+        db.commit()
+        return AgentResult(
+            session_id=sid,
+            response=BLOCKED_MESSAGE,
+            guardrail_events=guardrail_events,
+            stopped_reason="blocked_input",
+        )
+
+    traces: list[ToolTrace] = []
+    started = time.monotonic()
+    stopped_reason = "final_answer"
+    candidate_final_text: Optional[str] = None
+
+    max_iterations = max(1, app_config.agent_max_iterations)
+    timeout_seconds = max(1, app_config.agent_timeout_seconds)
+
+    for _ in range(max_iterations):
+        if time.monotonic() - started > timeout_seconds:
+            stopped_reason = "timeout"
+            break
+
+        response = await provider.chat(history, tools, model, temperature)
+
+        if response.finish_reason != "tool_calls" or not response.tool_calls:
+            # Defer append/persist until after GUARD_OUTPUT below, so the
+            # guard's `messages` snapshot never includes this candidate text.
+            candidate_final_text = response.content or ""
+            break
+
+        history.append(LLMMessage(role="assistant", content=response.content, tool_calls=response.tool_calls))
+        persist_message(db, sid, "assistant", response.content, tool_calls=response.tool_calls)
+        db.commit()
+
+        for call in response.tool_calls:
+            # `history` here already excludes this call's own result (it
+            # hasn't happened yet) — invariant holds.
+            trace = await _execute_one_tool(db, sid, call, tool_executor, base_ctx, history)
+            traces.append(trace)
+            if trace.guardrail_result:
+                guardrail_events.append(trace.guardrail_result)
+            history.append(
+                LLMMessage(role="tool", content=trace.result_text, tool_call_id=call.id, tool_name=call.name)
+            )
+            persist_message(db, sid, "tool", trace.result_text, tool_call_id=call.id, tool_name=call.name)
+            db.commit()
+    else:
+        stopped_reason = "max_iterations"
+
+    if candidate_final_text is None:
+        if stopped_reason == "timeout":
+            candidate_final_text = (
+                "This is taking longer than expected — I wasn't able to finish within the time limit."
+            )
+        else:
+            candidate_final_text = "I wasn't able to complete this within the allotted number of steps."
+
+    # GUARD_OUTPUT — `history` here never includes candidate_final_text yet.
+    output_guard = await guardrail_run(
+        CheckPoint.OUTPUT, candidate_final_text, {**base_ctx, "messages": list(history)}, db
+    )
+    guardrail_events.append(output_guard)
+    final_text = BLOCKED_MESSAGE if output_guard.action == "blocked" else candidate_final_text
+
+    persist_message(db, sid, "assistant", final_text)
+    db.commit()
+
+    return AgentResult(
+        session_id=sid,
+        response=final_text,
+        tool_traces=traces,
+        guardrail_events=guardrail_events,
+        stopped_reason=stopped_reason,
+    )
+
+
+async def _execute_one_tool(
+    db: Session,
+    session_id: str,
+    call: ToolCall,
+    tool_executor: Optional[ToolExecutor],
+    base_ctx: dict,
+    history_before_result: list[LLMMessage],
+) -> ToolTrace:
+    if tool_executor is None:
+        return ToolTrace(
+            tool_name=call.name,
+            arguments=call.arguments,
+            result_text=f"Error: tool {call.name!r} is not available (no tool executor configured).",
+            status="error",
+        )
+
+    started = time.monotonic()
+    try:
+        result_text, is_error = await tool_executor(call)
+    except Exception as exc:  # noqa: BLE001 — reported back to the model, not crashed
+        return ToolTrace(
+            tool_name=call.name,
+            arguments=call.arguments,
+            result_text=f"Error calling tool {call.name!r}: {exc}",
+            status="error",
+            duration_ms=int((time.monotonic() - started) * 1000),
+        )
+    duration_ms = int((time.monotonic() - started) * 1000)
+
+    # Defends against indirect prompt injection via poisoned tool output: the
+    # result is scanned BEFORE it's appended to history / shown to the model
+    # again. `history_before_result` + tool_call_id let a context-aware
+    # provider (Lakera) see the surrounding conversation, not just the raw
+    # tool text in isolation.
+    guard_ctx = {**base_ctx, "messages": list(history_before_result), "tool_call_id": call.id, "tool_name": call.name}
+    guard = await guardrail_run(CheckPoint.TOOL_RESULT, result_text, guard_ctx, db)
+    if guard.action == "blocked":
+        return ToolTrace(
+            tool_name=call.name,
+            arguments=call.arguments,
+            result_text=SANITIZED_TOOL_RESULT,
+            status="blocked",
+            guardrail_result=guard,
+            duration_ms=duration_ms,
+        )
+
+    return ToolTrace(
+        tool_name=call.name,
+        arguments=call.arguments,
+        result_text=result_text,
+        status="error" if is_error else "ok",
+        guardrail_result=guard,
+        duration_ms=duration_ms,
+    )
