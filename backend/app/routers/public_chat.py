@@ -6,7 +6,9 @@ from sqlalchemy.orm import Session
 from app.agent.loop import run_agent
 from app.db.deps import get_db
 from app.db.models.app_config import AppConfig
+from app.db.models.rag import RagSource
 from app.llm.factory import NoActiveLlmProviderError, get_active_config, get_llm_provider
+from app.rag.ingest import query_context, resolve_embedding_model
 from app.schemas.branding import BrandingOut
 from app.schemas.chat import ChatRequest, ChatResponse, GuardrailEventOut, ToolTraceOut
 
@@ -38,8 +40,16 @@ async def chat(payload: ChatRequest, db: Session = Depends(get_db)) -> ChatRespo
     except NoActiveLlmProviderError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
+    rag_query_fn = None
+    has_rag_sources = db.query(RagSource.id).filter(RagSource.chunks_count > 0).first() is not None
+    if has_rag_sources:
+        embedding_model = resolve_embedding_model(llm_config.extra_json)
+
+        async def rag_query_fn(query_text: str) -> str | None:
+            return await query_context(provider, embedding_model, query_text)
+
     # Tool wiring (MCP client + registered tool_servers) lands in Phase 4;
-    # until then this is ordinary guardrailed, memory-having chat.
+    # until then this is ordinary guardrailed, memory-having, RAG-aware chat.
     result = await run_agent(
         db=db,
         session_id=payload.session_id,
@@ -49,6 +59,7 @@ async def chat(payload: ChatRequest, db: Session = Depends(get_db)) -> ChatRespo
         temperature=llm_config.temperature,
         tools=None,
         tool_executor=None,
+        rag_query_fn=rag_query_fn,
     )
 
     return ChatResponse(

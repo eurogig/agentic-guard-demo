@@ -59,3 +59,7 @@ class GatewayProvider(LLMProvider):
 
         response = await self._client.chat.completions.create(**kwargs)
         return from_openai_completion(response.model_dump())
+
+    async def embed(self, texts: list[str], model: str) -> list[list[float]]:
+        response = await self._client.embeddings.create(model=model, input=texts)
+        return [item.embedding for item in response.data]

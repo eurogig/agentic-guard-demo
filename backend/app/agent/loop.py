@@ -52,6 +52,9 @@ SANITIZED_TOOL_RESULT = "[Tool result withheld: flagged by content safety checks
 ToolExecutor = Callable[[ToolCall], Awaitable[tuple[str, bool]]]  # returns (result_text, is_error)
 
 
+RagQueryFn = Callable[[str], Awaitable[Optional[str]]]
+
+
 async def run_agent(
     db: Session,
     session_id: Optional[str],
@@ -61,6 +64,7 @@ async def run_agent(
     temperature: Optional[float],
     tools: Optional[list[ToolSpec]] = None,
     tool_executor: Optional[ToolExecutor] = None,
+    rag_query_fn: Optional[RagQueryFn] = None,
 ) -> AgentResult:
     app_config = AppConfig.get_singleton(db)
     session = get_or_create_session(db, session_id)
@@ -69,6 +73,17 @@ async def run_agent(
     history = load_history(db, sid)
     if not history:
         history = [LLMMessage(role="system", content=app_config.system_prompt)]
+
+    # RAG context is injected as a transient system message for THINK calls
+    # only — never persisted to `history`/the DB, and never included in
+    # guardrail snapshots, so retrieved documents don't permanently bloat
+    # stored conversation or get re-screened as if they were user content.
+    rag_context = await rag_query_fn(user_message) if rag_query_fn else None
+
+    def _messages_for_llm() -> list[LLMMessage]:
+        if rag_context is None:
+            return history
+        return [history[0], LLMMessage(role="system", content=rag_context), *history[1:]]
 
     guardrail_events = []
     base_ctx = {"session_id": sid, "tools": tools}
@@ -106,7 +121,7 @@ async def run_agent(
             stopped_reason = "timeout"
             break
 
-        response = await provider.chat(history, tools, model, temperature)
+        response = await provider.chat(_messages_for_llm(), tools, model, temperature)
 
         if response.finish_reason != "tool_calls" or not response.tool_calls:
             # Defer append/persist until after GUARD_OUTPUT below, so the

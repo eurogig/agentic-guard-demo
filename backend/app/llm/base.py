@@ -66,3 +66,12 @@ class LLMProvider(ABC):
     def normalize_temperature(self, model: str, requested: Optional[float]) -> Optional[float]:
         """Default: pass through unchanged. Override for vendor/model quirks."""
         return requested
+
+    async def embed(self, texts: list[str], model: str) -> list[list[float]]:
+        """Default: unsupported. Override on providers that offer an
+        embeddings API (OpenAI, Azure OpenAI, most OpenAI-compatible
+        gateways). Anthropic has no embeddings endpoint, so it deliberately
+        does not override this — RAG requires an embeddings-capable active
+        LLM provider, which the RAG admin tab should surface clearly rather
+        than failing deep inside ingestion."""
+        raise NotImplementedError(f"{type(self).__name__} does not support embeddings")

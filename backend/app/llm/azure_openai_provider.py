@@ -48,3 +48,10 @@ class AzureOpenAIProvider(LLMProvider):
 
         response = await self._client.chat.completions.create(**kwargs)
         return from_openai_completion(response.model_dump())
+
+    async def embed(self, texts: list[str], model: str) -> list[list[float]]:
+        # Azure also routes embeddings by deployment name, which may differ
+        # from the chat deployment — callers pass the embeddings deployment
+        # name in as `model` (see rag/ingest.py's embedding-model resolution).
+        response = await self._client.embeddings.create(model=model, input=texts)
+        return [item.embedding for item in response.data]
