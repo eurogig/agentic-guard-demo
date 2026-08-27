@@ -5,36 +5,23 @@ FastAPI (Python) + React/TypeScript, with pluggable LLM providers/gateways,
 a pluggable guardrail vendor, a real iterating multi-tool agent loop over
 MCP, and a configurable tool-execution backend (ToolHive or plain Docker).
 
-This is a rebuild of `guard-demo-client`; see `docs/` (TODO) or the design
-rationale inline in module docstrings — most modules explain *why* they're
-shaped the way they are relative to the old app, not just what they do.
+This is a rebuild of `guard-demo-client` — see module docstrings under
+`backend/app/` for the *why* behind most design decisions; many explicitly
+reference the flaw in the old app they fix (no auth, a public endpoint that
+leaked API keys, path traversal on upload, SSRF-able tool registration, a
+hand-rolled MCP transport, etc.).
 
 ## Status
 
-Actively being built out in phases (see the project plan). Currently
-implemented:
+All six build phases are done: auth/DB, chat + LLM abstraction, guardrail
+abstraction, RAG, MCP + agent loop + ToolHive/Docker tool backends, and the
+full React admin console + public landing page. Real Alembic migrations are
+wired up (`python -m app.cli migrate`). 91 backend tests passing, ~82%
+coverage, CI runs both backend and frontend on every PR.
 
-- **Phase 0 — Auth, DB, scaffolding**: argon2id + JWT admin auth enforced
-  at the router level, AES-256-GCM-encrypted credential vault fully
-  separated from public-safe branding config, Alembic-ready SQLAlchemy
-  models, CI (lint + tests).
-- **Phase 1 — Chat + LLM abstraction**: `LLMProvider` interface with direct
-  OpenAI/Azure OpenAI/Anthropic implementations and a generic
-  OpenAI-compatible `GatewayProvider` (covers LiteLLM/Kong/OpenRouter/CSP
-  gateways via config, not per-vendor code). Real cross-request
-  conversation memory.
-- **Phase 2 — Guardrail abstraction**: `GuardrailProvider` interface with
-  Check Point/Lakera and no-op implementations, a single
-  `guardrail_service.run()` call site used at every checkpoint
-  (input/output/tool_result/rag_ingestion) with per-checkpoint block vs.
-  monitor policy.
-- **The agent loop** (`app/agent/loop.py`) already supports the full
-  iterating multi-tool-call state machine end to end (tested with fakes) —
-  it just has no real tools wired in yet. That's Phase 4 (MCP + ToolHive/
-  Docker runtime backends), still to come, along with RAG (Phase 3) and the
-  React admin console (Phase 5).
+## Quickstart (local demo)
 
-## Backend quickstart
+**Backend:**
 
 ```bash
 cd backend
@@ -50,13 +37,51 @@ export ADMIN_SETUP_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsa
 # Copy the non-secret template and adjust if needed:
 cp ../.env.example ../.env
 
-# Create the first admin user (creates the sqlite DB under ../data/ too):
+# Applies migrations, then creates the first admin user (you'll be
+# prompted for a passphrase — min 12 characters):
 python -m app.cli create-admin --username admin --setup-token "$ADMIN_SETUP_TOKEN"
+
+# Optional: seed a demo-prompt library for the chat widget's autocomplete
+# (idempotent — safe to run again later without duplicating anything):
+python -m app.cli seed-demo
 
 uvicorn app.main:app --reload --port 8000
 ```
 
-Run tests:
+**Frontend** (separate terminal):
+
+```bash
+cd frontend
+npm install
+npm run dev   # http://localhost:5173, proxies /api to :8000
+```
+
+Then open `http://localhost:5173/admin/login`, sign in with the admin
+account you just created, and configure at least one LLM provider under the
+**LLM** tab before trying the chat widget on the public landing page (`/`).
+
+### Running a demo
+
+1. **LLM tab** — add a provider. Most Check Point demo boxes won't have a
+   direct OpenAI/Anthropic key; point the "Gateway" option at your
+   LiteLLM/Kong/OpenRouter endpoint instead (see `app/llm/gateway_provider.py`).
+2. **Branding tab** — set the business name, hero copy/image, theme, and the
+   three feature cards for whichever fictitious customer you're demoing as.
+3. **Security tab** — pick a guardrail provider (Lakera or none) and set
+   block vs. monitor per checkpoint (input/output/tool result/RAG
+   ingestion). The session idle-timeout here also controls when a chat
+   conversation resets on its own.
+4. **Tools tab** — register an MCP server via ToolHive (recommended —
+   sandboxed) or plain Docker (convenience mode, weaker isolation, clearly
+   badged as such in the UI), or point at an already-running "external"
+   endpoint. Hit refresh to discover its tools.
+5. **RAG tab** — upload a document or generate synthetic "seed pack" content
+   for the fictitious customer, optionally with ingestion-time scanning on.
+6. Go to `/`, open the chat widget, and try one of the seeded demo prompts
+   (benign and adversarial — prompt injection, jailbreak, PII, tool
+   probing) to show the guardrail/tool-trace overlay in action.
+
+### Tests
 
 ```bash
 cd backend && source .venv/bin/activate
@@ -64,23 +89,53 @@ pytest
 ruff check app tests && ruff format --check app tests
 ```
 
+```bash
+cd frontend
+npm run lint
+npm run build
+```
+
+### Migrations
+
+Schema changes go through Alembic, not `Base.metadata.create_all` (which
+only ever creates missing tables — never alters existing ones). After
+pulling a change that touches a model:
+
+```bash
+cd backend && source .venv/bin/activate
+alembic revision --autogenerate -m "describe the change"   # review the generated file
+alembic upgrade head
+```
+
 ## Repo layout
 
-See the module docstrings under `backend/app/` for the "why," and the
-project plan for the full architecture. Short version:
-
-- `backend/app/llm/` — LLM provider abstraction (direct + gateway).
+- `backend/app/llm/` — LLM provider abstraction (direct providers +
+  `GatewayProvider`, one implementation covering LiteLLM/Kong/OpenRouter/any
+  OpenAI-compatible gateway via config).
 - `backend/app/guardrails/` — guardrail vendor abstraction + the single
   `service.run()` call site used at all four checkpoints.
 - `backend/app/agent/` — the iterating multi-tool agent loop and
-  conversation persistence.
-- `backend/app/mcp_runtime/`, `backend/app/mcp_client/` — tool-execution
-  backend abstraction (ToolHive/Docker) and the official MCP SDK client
-  (Phase 4).
-- `backend/app/db/models/` — SQLAlchemy models; `app_config.py` in
-  particular documents the public-config/secret-vault split that fixes the
-  old app's key-leak bug.
+  conversation persistence (with idle-timeout reset).
+- `backend/app/mcp_client/` — official `mcp` SDK client wrapper + the
+  discovery/execution registry.
+- `backend/app/mcp_runtime/` — the ToolHive/Docker tool-execution backend
+  abstraction.
+- `backend/app/db/models/` — SQLAlchemy models; `app_config.py` documents
+  the public-config/secret-vault split that fixes the old app's key-leak bug.
 - `backend/app/routers/` — FastAPI routers; everything under `admin_*` is
   auth-gated at the router level.
-- `frontend/` — React/TS admin console + public landing page (Phase 5, not
-  yet built).
+- `backend/alembic/` — migrations; see "Migrations" above.
+- `frontend/` — React/TS admin console (`src/pages/AdminConsole.tsx` +
+  `src/components/admin/`) and the public landing page + chat widget
+  (`src/pages/LandingPage.tsx`, `src/components/ChatWidget.tsx`).
+
+## Known gaps / deliberately deferred
+
+- **Config export/import** (swap between fictitious "customer" configs via
+  a zip bundle) — the old app's version of this trusted arbitrary uploaded
+  JSON with no validation; deferred rather than rebuilt without a real
+  security review of the import path.
+- **RBAC / multi-admin roles** — single admin role only, by design (see the
+  original project scope: demo-grade, not enterprise).
+- Deployment packaging (Docker Compose, a single start script) — not yet
+  built; see the project conversation for current thinking.
