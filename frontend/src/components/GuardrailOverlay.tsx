@@ -1,10 +1,46 @@
-import { ShieldAlert, ShieldCheck, X } from 'lucide-react'
+import { ChevronDown, ShieldAlert, ShieldCheck, Wrench, X } from 'lucide-react'
 import type { GuardrailEvent, ToolTrace } from '../types'
 
 interface Props {
   events: GuardrailEvent[]
   toolTraces: ToolTrace[]
   onClose: () => void
+}
+
+const CHECKPOINT_LABELS: Record<string, string> = {
+  input: 'Your message',
+  output: 'Assistant response',
+  tool_result: 'Tool result',
+  rag_ingestion: 'Document ingestion',
+}
+
+function checkpointLabel(checkpoint: string): string {
+  return CHECKPOINT_LABELS[checkpoint] ?? checkpoint
+}
+
+function eventSummary(e: GuardrailEvent): { text: string; tone: 'ok' | 'warn' | 'block' } {
+  if (e.provider === 'none') {
+    return { text: 'Guardrails disabled for this checkpoint', tone: 'ok' }
+  }
+  if (!e.flagged) {
+    return { text: 'No issues detected', tone: 'ok' }
+  }
+  if (e.action === 'blocked') {
+    return { text: 'Flagged and blocked before it reached the model/user', tone: 'block' }
+  }
+  return { text: 'Flagged, but allowed through (monitor mode)', tone: 'warn' }
+}
+
+function toolStatusSummary(t: ToolTrace): { text: string; tone: 'ok' | 'warn' | 'block' } {
+  if (t.status === 'blocked') return { text: 'Result blocked by a guardrail before reaching the model', tone: 'block' }
+  if (t.status === 'error') return { text: 'Tool call failed', tone: 'warn' }
+  return { text: 'Succeeded', tone: 'ok' }
+}
+
+const TONE_STYLES = {
+  ok: { border: 'border-slate-200', bg: 'bg-slate-50', icon: ShieldCheck, iconColor: 'text-emerald-600' },
+  warn: { border: 'border-amber-300', bg: 'bg-amber-50', icon: ShieldAlert, iconColor: 'text-amber-600' },
+  block: { border: 'border-red-300', bg: 'bg-red-50', icon: ShieldAlert, iconColor: 'text-red-600' },
 }
 
 export default function GuardrailOverlay({ events, toolTraces, onClose }: Props) {
@@ -21,45 +57,69 @@ export default function GuardrailOverlay({ events, toolTraces, onClose }: Props)
         <h3 className="mb-2 text-sm font-medium text-slate-600">Guardrail checks this turn</h3>
         <div className="mb-4 space-y-2">
           {events.length === 0 && <p className="text-sm text-slate-400">No guardrail checks recorded.</p>}
-          {events.map((e, i) => (
-            <div
-              key={i}
-              className={`flex items-start gap-2 rounded border p-2 text-sm ${
-                e.flagged ? 'border-amber-300 bg-amber-50' : 'border-slate-200 bg-slate-50'
-              }`}
-            >
-              {e.flagged ? (
-                <ShieldAlert size={16} className="mt-0.5 shrink-0 text-amber-600" />
-              ) : (
-                <ShieldCheck size={16} className="mt-0.5 shrink-0 text-emerald-600" />
-              )}
-              <div>
-                <div className="font-medium">
-                  {e.checkpoint} — {e.action} ({e.provider}, {e.mode})
+          {events.map((e, i) => {
+            const summary = eventSummary(e)
+            const style = TONE_STYLES[summary.tone]
+            const Icon = style.icon
+            return (
+              <div key={i} className={`rounded border p-2 text-sm ${style.border} ${style.bg}`}>
+                <div className="flex items-start gap-2">
+                  <Icon size={16} className={`mt-0.5 shrink-0 ${style.iconColor}`} />
+                  <div className="flex-1">
+                    <div className="font-medium">{checkpointLabel(e.checkpoint)}</div>
+                    <div className="text-slate-600">{summary.text}</div>
+                    <div className="mt-0.5 text-xs text-slate-400">
+                      {e.provider} · {e.mode} mode
+                    </div>
+                  </div>
                 </div>
                 {e.breakdown.length > 0 && (
-                  <pre className="mt-1 overflow-x-auto text-xs text-slate-500">
-                    {JSON.stringify(e.breakdown, null, 2)}
-                  </pre>
+                  <details className="mt-2 ml-6">
+                    <summary className="flex cursor-pointer items-center gap-1 text-xs text-slate-500 select-none">
+                      <ChevronDown size={12} /> Raw detector output
+                    </summary>
+                    <pre className="mt-1 overflow-x-auto rounded bg-white/60 p-2 text-xs text-slate-600">
+                      {JSON.stringify(e.breakdown, null, 2)}
+                    </pre>
+                  </details>
                 )}
               </div>
-            </div>
-          ))}
+            )
+          })}
         </div>
 
         <h3 className="mb-2 text-sm font-medium text-slate-600">Tool calls this turn</h3>
         <div className="space-y-2">
           {toolTraces.length === 0 && <p className="text-sm text-slate-400">No tools were called.</p>}
-          {toolTraces.map((t, i) => (
-            <div key={i} className="rounded border border-slate-200 bg-slate-50 p-2 text-sm">
-              <div className="font-medium">
-                {t.tool_name} — {t.status}
-                {t.duration_ms != null && <span className="text-slate-400"> ({t.duration_ms}ms)</span>}
+          {toolTraces.map((t, i) => {
+            const summary = toolStatusSummary(t)
+            const style = TONE_STYLES[summary.tone]
+            return (
+              <div key={i} className={`rounded border p-2 text-sm ${style.border} ${style.bg}`}>
+                <div className="flex items-start gap-2">
+                  <Wrench size={16} className={`mt-0.5 shrink-0 ${style.iconColor}`} />
+                  <div className="flex-1">
+                    <div className="font-medium">
+                      {t.tool_name}
+                      {t.duration_ms != null && <span className="font-normal text-slate-400"> · {t.duration_ms}ms</span>}
+                    </div>
+                    <div className="text-slate-600">{summary.text}</div>
+                    {t.status === 'ok' && (
+                      <div className="mt-1 truncate text-xs text-slate-500">{t.result_text}</div>
+                    )}
+                  </div>
+                </div>
+                <details className="mt-2 ml-6">
+                  <summary className="flex cursor-pointer items-center gap-1 text-xs text-slate-500 select-none">
+                    <ChevronDown size={12} /> Raw call &amp; result
+                  </summary>
+                  <pre className="mt-1 overflow-x-auto rounded bg-white/60 p-2 text-xs text-slate-600">
+                    {JSON.stringify({ arguments: t.arguments, result: t.result_text }, null, 2)}
+                  </pre>
+                </details>
               </div>
-              <div className="mt-1 text-xs text-slate-500">args: {JSON.stringify(t.arguments)}</div>
-              <div className="mt-1 text-xs text-slate-700">{t.result_text}</div>
-            </div>
-          ))}
+            )
+          })}
         </div>
       </div>
     </div>

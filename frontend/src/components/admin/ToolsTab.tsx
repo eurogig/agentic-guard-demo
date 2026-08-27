@@ -110,6 +110,17 @@ export default function ToolsTab() {
                 </button>
               </div>
             </div>
+            <div className="mt-1 font-mono text-xs text-slate-500">
+              {s.live_endpoint ? (
+                <>
+                  {s.live_endpoint} <span className="text-slate-400">({s.transport})</span>
+                </>
+              ) : (
+                <span className="text-slate-400 italic">
+                  not launched yet — click refresh to discover its endpoint and available tools
+                </span>
+              )}
+            </div>
             <div
               className={`mt-1 inline-block rounded px-2 py-0.5 text-xs ${
                 s.runtime_backend === 'docker' ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-600'
