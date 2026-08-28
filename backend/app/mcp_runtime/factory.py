@@ -20,10 +20,17 @@ def get_tool_runtime(backend: str) -> ToolRuntime:
     """
     if backend == "toolhive":
         settings = get_settings()
+        if settings.toolhive_mode == "k8s":
+            from app.mcp_runtime.toolhive_k8s_runtime import ToolHiveKubernetesRuntime
+
+            return ToolHiveKubernetesRuntime(namespace=settings.toolhive_k8s_namespace)
         if settings.toolhive_mode == "api":
             from app.mcp_runtime.toolhive_api_runtime import ToolHiveApiRuntime
 
-            return ToolHiveApiRuntime(base_url=settings.toolhive_api_url)
+            return ToolHiveApiRuntime(
+                base_url=settings.toolhive_api_url,
+                endpoint_host_override=settings.toolhive_endpoint_host_override,
+            )
         from app.mcp_runtime.toolhive_cli_runtime import ToolHiveCliRuntime
 
         return ToolHiveCliRuntime()

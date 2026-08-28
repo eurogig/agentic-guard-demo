@@ -1,32 +1,60 @@
 """ToolHive backend, HTTP API variant — talks to `thv serve`'s REST API
 (`/api/v1beta/workloads`) instead of shelling out to a local `thv` binary.
 This is the right mode when our own backend runs in its own container (as
-it does under Docker Compose) and ToolHive runs as a sibling service —
-verified against `cp-guard-k8s`'s proven pattern of ToolHive running
-independently of the app it serves. See toolhive_cli_runtime.py for the
-mode used when our backend runs directly on a host that already has
-ToolHive installed. app/mcp_runtime/factory.py picks between them based on
-config (`settings.toolhive_mode`).
+it does under Docker Compose) and ToolHive runs as a sibling process. See
+toolhive_cli_runtime.py for the mode used when our backend runs directly on
+a host that already has ToolHive installed. app/mcp_runtime/factory.py
+picks between them based on config (`settings.toolhive_mode`).
 
-Request/response shapes here were built from ToolHive's real OpenAPI spec
-and observed live `GET /api/v1beta/workloads` responses (read-only
-inspection) — NOT exercised end to end with a live create/delete cycle,
-deliberately, since the only ToolHive instance available during
-development was a real machine's daily-use installation with real
-workloads already running on it. Verify a full launch/teardown cycle
-against a real (ideally throwaway/dev) ToolHive instance before relying on
-this in a live demo.
+IMPORTANT — ToolHive itself must run natively on the host, NOT as a
+container talking to the host's docker socket (Docker-outside-of-Docker).
+This was tried and disproven via live testing: when `thv serve` runs
+inside a container, its per-workload HTTP proxy binds to 127.0.0.1 of that
+container's OWN network namespace only. Three separate access paths were
+verified unreachable: the Compose-internal service DNS name (connection
+refused — nothing listens on the container's external interface, only its
+loopback), host.docker.internal (times out — Docker Desktop's host
+forwarding doesn't reach into a nested container's private loopback), and
+even a second container sharing that same network namespace directly via
+`--network container:<id>` (also timed out). No sibling MCP workload
+container publishes a reachable port either (`docker port` is blank for
+every workload ToolHive creates) — the workload's actual HTTP entrypoint
+is ToolHive's own in-process proxy, not something Docker's port-publishing
+machinery is involved in at all.
 
-Workload creation is asynchronous (POST returns 201 with just
-{name, port}, not full endpoint details) — `_wait_for_endpoint` polls
-`GET /workloads/{name}` until the URL is populated, mirroring the CLI
-variant's launch-then-status pattern.
+Running `thv serve --host 0.0.0.0 --port 8080` directly on the host avoids
+all of this: its proxy's 127.0.0.1 is then the real host loopback, which
+Docker Desktop's host.docker.internal DOES reliably forward to (the same
+long-established pattern used for e.g. reaching a host-run Postgres from a
+container) — verified as the previous demo repo's working approach.
+docker-compose.yml documents the one-line host setup command and points
+TOOLHIVE_API_URL / TOOLHIVE_ENDPOINT_HOST_OVERRIDE at host.docker.internal
+accordingly.
+
+Two real bugs were caught during this investigation and are worth
+recording since they weren't discoverable from the OpenAPI spec alone:
+
+1. `GET /api/v1beta/workloads/{name}` (singular) returns the workload's
+   stored *create-request config* (proxy_port as a bare int, no `url` or
+   `status` field at all) — NOT the same live-status shape as list items.
+   The rich shape with `url`/`status`/`proxy_mode` only exists on
+   `GET /api/v1beta/workloads` (plural); `_wait_for_endpoint`/`status`
+   below fetch the list and filter by name rather than hitting the
+   single-item endpoint, which was silently always returning
+   "unknown"/no-url before this fix.
+2. `network_isolation: true` (our default) can land a workload in
+   status=error rather than ever appearing — its egress-proxy sidecar
+   needs a generated squid config bind-mounted from wherever `thv serve`
+   itself runs. On a host-run ToolHive this resolves fine (the temp file
+   is on the real host, visible to the real Docker daemon); it's only the
+   containerized-ToolHive case above where that path breaks.
 """
 
 from __future__ import annotations
 
 import asyncio
 from typing import Any, Optional
+from urllib.parse import urlparse, urlunparse
 
 import httpx
 
@@ -58,8 +86,25 @@ def _build_permission_profile(spec: ServerSpec) -> Optional[dict[str, Any]]:
 
 
 class ToolHiveApiRuntime(ToolRuntime):
-    def __init__(self, base_url: str):
+    def __init__(self, base_url: str, endpoint_host_override: str = ""):
         self._base_url = base_url.rstrip("/")
+        # See config.py's toolhive_endpoint_host_override docstring — fixes
+        # a real Docker-outside-of-Docker networking gap: ToolHive's
+        # returned URLs use 127.0.0.1 meaning "the docker daemon's host",
+        # not "this container," so our (also containerized) backend can't
+        # reach them without this rewrite.
+        self._endpoint_host_override = endpoint_host_override
+
+    def _rewrite_endpoint_host(self, url: str) -> str:
+        if not self._endpoint_host_override:
+            return url
+        parsed = urlparse(url)
+        if parsed.hostname not in ("127.0.0.1", "localhost"):
+            return url
+        new_netloc = self._endpoint_host_override
+        if parsed.port:
+            new_netloc = f"{new_netloc}:{parsed.port}"
+        return urlunparse(parsed._replace(netloc=new_netloc))
 
     @property
     def isolation_level(self) -> str:
@@ -79,23 +124,44 @@ class ToolHiveApiRuntime(ToolRuntime):
 
         async with httpx.AsyncClient(timeout=15.0) as client:
             resp = await client.post(f"{self._base_url}/api/v1beta/workloads", json=payload)
-            if resp.status_code != 201:
+            if resp.status_code == 409:
+                # Real observed scenario: our DB's runtime_handle can go
+                # stale relative to what ToolHive actually has running
+                # (e.g. the DB was reset, or a prior launch created the
+                # workload but crashed before we recorded it) — treat
+                # "already exists" as "already launched" and just fetch its
+                # endpoint, rather than failing a retry that should recover.
+                pass
+            elif resp.status_code != 201:
                 raise ToolHiveApiError(f"Failed to create workload {spec.name!r}: {resp.status_code} {resp.text}")
 
             return await self._wait_for_endpoint(client, spec.name)
 
+    async def _find_workload(self, client: httpx.AsyncClient, name: str) -> Optional[dict[str, Any]]:
+        # The list endpoint, not the single-item GET — see module docstring.
+        resp = await client.get(f"{self._base_url}/api/v1beta/workloads")
+        if resp.status_code != 200:
+            return None
+        for workload in resp.json().get("workloads", []):
+            if workload.get("name") == name:
+                return workload
+        return None
+
     async def _wait_for_endpoint(self, client: httpx.AsyncClient, name: str) -> RuntimeEndpoint:
         last_status = "unknown"
         for _ in range(_POLL_ATTEMPTS):
-            resp = await client.get(f"{self._base_url}/api/v1beta/workloads/{name}")
-            if resp.status_code == 200:
-                data = resp.json()
-                last_status = data.get("status", "unknown")
-                url = data.get("url") or ""
+            workload = await self._find_workload(client, name)
+            if workload:
+                last_status = workload.get("status", "unknown")
+                url = workload.get("url") or ""
                 if url:
-                    proxy_mode = data.get("proxy_mode") or "streamable-http"
+                    proxy_mode = workload.get("proxy_mode") or "streamable-http"
                     transport = _PROXY_MODE_TO_TRANSPORT.get(proxy_mode, "streamable_http")
-                    return RuntimeEndpoint(url=url, transport=transport, handle=name)
+                    return RuntimeEndpoint(url=self._rewrite_endpoint_host(url), transport=transport, handle=name)
+                if last_status == "error":
+                    raise ToolHiveApiError(
+                        f"ToolHive workload {name!r} failed to start: {workload.get('status_context', '(no detail)')}"
+                    )
             await asyncio.sleep(_POLL_DELAY_SECONDS)
         raise ToolHiveApiError(
             f"ToolHive workload {name!r} never reported an endpoint URL (last status: {last_status})"
@@ -109,10 +175,10 @@ class ToolHiveApiRuntime(ToolRuntime):
 
     async def status(self, handle: str) -> str:
         async with httpx.AsyncClient(timeout=15.0) as client:
-            resp = await client.get(f"{self._base_url}/api/v1beta/workloads/{handle}")
-            if resp.status_code != 200:
+            workload = await self._find_workload(client, handle)
+            if workload is None:
                 return "unknown"
-            raw_status = resp.json().get("status", "")
+            raw_status = workload.get("status", "")
             if raw_status == "running":
                 return "running"
             if raw_status in ("stopped", "error"):

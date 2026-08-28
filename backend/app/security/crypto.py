@@ -59,4 +59,12 @@ def encrypt_to_b64(plaintext: str) -> str:
 
 
 def decrypt_from_b64(b64_blob: str) -> str:
-    return decrypt(base64.b64decode(b64_blob))
+    try:
+        blob = base64.b64decode(b64_blob, validate=True)
+    except (ValueError, TypeError) as exc:
+        # Malformed base64 means the same thing to every caller as a failed
+        # AEAD tag check does: this ciphertext can't be decrypted (tampered,
+        # truncated, or simply not what this column is supposed to hold).
+        # binascii.Error (raised here) is a ValueError subclass.
+        raise DecryptionError(f"stored value is not valid base64: {exc}") from exc
+    return decrypt(blob)

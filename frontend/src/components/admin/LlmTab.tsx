@@ -9,9 +9,11 @@ export default function LlmTab() {
   const [configs, setConfigs] = useState<LlmProviderConfig[]>([])
   const [kind, setKind] = useState<'direct' | 'gateway'>('gateway')
   const [provider, setProvider] = useState('litellm')
+  const [nickname, setNickname] = useState('')
   const [baseUrl, setBaseUrl] = useState('')
   const [model, setModel] = useState('')
   const [apiKey, setApiKey] = useState('')
+  const [modelOptions, setModelOptions] = useState<string[]>([])
 
   function refresh() {
     api.listLlmConfigs().then(setConfigs)
@@ -19,16 +21,32 @@ export default function LlmTab() {
 
   useEffect(refresh, [])
 
+  // Model options for the create form are always the static/fallback list
+  // (kind+provider only, no row exists yet to live-fetch against).
+  useEffect(() => {
+    api.getLlmModelOptionsStatic(kind, provider).then((r) => setModelOptions(r.models))
+  }, [kind, provider])
+
   async function create() {
     await api.createLlmConfig({
       kind,
       provider,
+      nickname: nickname || undefined,
       base_url: kind === 'gateway' ? baseUrl : '',
       model,
       api_key: apiKey || undefined,
       is_active: configs.length === 0,
     })
+    setNickname('')
     setApiKey('')
+    refresh()
+  }
+
+  async function remove(c: LlmProviderConfig) {
+    if (!window.confirm(`Delete "${c.nickname || c.provider}"? Its stored API key will be permanently discarded.`)) {
+      return
+    }
+    await api.deleteLlmConfig(c.id)
     refresh()
   }
 
@@ -60,6 +78,16 @@ export default function LlmTab() {
         </div>
 
         <label className="block text-sm text-slate-600">
+          Nickname (optional — helps tell apart two configs of the same provider)
+          <input
+            value={nickname}
+            onChange={(e) => setNickname(e.target.value)}
+            placeholder="e.g. Prod OpenAI key"
+            className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+          />
+        </label>
+
+        <label className="block text-sm text-slate-600">
           Provider
           <select
             value={provider}
@@ -87,13 +115,25 @@ export default function LlmTab() {
         )}
 
         <label className="block text-sm text-slate-600">
-          Model
+          Model {provider === 'azure_openai' && '(deployment name)'}
           <input
             value={model}
             onChange={(e) => setModel(e.target.value)}
-            placeholder="gpt-4o"
+            placeholder={provider === 'azure_openai' ? 'your-deployment-name' : 'gpt-4o'}
+            list="llm-model-options"
             className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
           />
+          <datalist id="llm-model-options">
+            {modelOptions.map((m) => (
+              <option key={m} value={m} />
+            ))}
+          </datalist>
+          {provider === 'azure_openai' && (
+            <p className="mt-1 text-xs text-slate-400">
+              Azure deployment names are admin-defined in your own Azure resource, not a fixed model list — type the
+              deployment name you created there.
+            </p>
+          )}
         </label>
 
         <label className="block text-sm text-slate-600">
@@ -117,23 +157,34 @@ export default function LlmTab() {
           <div key={c.id} className="flex items-center justify-between rounded-md border border-slate-200 p-3 text-sm">
             <div>
               <div className="font-medium">
-                {c.provider} ({c.kind}) — {c.model}
+                {c.nickname || `${c.provider} (${c.kind})`} — {c.model}
               </div>
               <div className="text-xs text-slate-500">
+                {c.nickname && `${c.provider} (${c.kind}) · `}
                 {c.base_url && `${c.base_url} · `}
                 {c.has_api_key ? 'API key set ✓' : 'no API key set'}
               </div>
             </div>
-            {c.is_active ? (
-              <span className="rounded bg-emerald-100 px-2 py-1 text-xs font-medium text-emerald-700">Active</span>
-            ) : (
+            <div className="flex items-center gap-2">
+              {c.is_active ? (
+                <span className="rounded bg-emerald-100 px-2 py-1 text-xs font-medium text-emerald-700">Active</span>
+              ) : (
+                <button
+                  onClick={() => api.activateLlmConfig(c.id).then(refresh)}
+                  className="rounded-md border border-slate-300 px-3 py-1 text-xs"
+                >
+                  Activate
+                </button>
+              )}
               <button
-                onClick={() => api.activateLlmConfig(c.id).then(refresh)}
-                className="rounded-md border border-slate-300 px-3 py-1 text-xs"
+                onClick={() => remove(c)}
+                disabled={c.is_active}
+                title={c.is_active ? 'Activate a different provider first' : 'Delete this provider'}
+                className="rounded-md border border-slate-300 px-3 py-1 text-xs text-red-600 disabled:cursor-not-allowed disabled:text-slate-300"
               >
-                Activate
+                Delete
               </button>
-            )}
+            </div>
           </div>
         ))}
       </div>

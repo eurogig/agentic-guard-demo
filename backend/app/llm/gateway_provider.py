@@ -63,3 +63,10 @@ class GatewayProvider(LLMProvider):
     async def embed(self, texts: list[str], model: str) -> list[list[float]]:
         response = await self._client.embeddings.create(model=model, input=texts)
         return [item.embedding for item in response.data]
+
+    async def list_models(self) -> list[str]:
+        """Live model discovery via the SDK's own OpenAI-compatible
+        /v1/models call -- every gateway this class targets (LiteLLM, Kong,
+        OpenRouter, generic-compatible) implements this endpoint."""
+        response = await self._client.models.list()
+        return sorted(m.id for m in response.data)

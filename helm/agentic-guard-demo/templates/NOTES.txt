@@ -1,0 +1,38 @@
+agentic-guard-demo installed into namespace {{ .Release.Namespace }}.
+
+1. Prerequisite check (toolhive.mode={{ .Values.toolhive.mode }}):
+{{- if eq .Values.toolhive.mode "k8s" }}
+   This mode requires the ToolHive Operator already installed in this
+   cluster (https://docs.stacklok.com/toolhive/tutorials/toolhive-operator).
+   This chart does NOT install the Operator itself — only the RBAC this
+   app's backend needs to create/delete MCPServer resources.
+{{- else if eq .Values.toolhive.mode "api" }}
+   This mode expects a `thv serve` instance already reachable at:
+     {{ .Values.toolhive.apiUrl }}
+{{- end }}
+
+2. Wait for pods to be ready:
+   kubectl -n {{ .Release.Namespace }} get pods -w
+
+3. Retrieve the one-time admin setup token, then create the first admin user:
+   kubectl -n {{ .Release.Namespace }} get secret {{ include "agentic-guard-demo.secretName" . }} -o jsonpath='{.data.ADMIN_SETUP_TOKEN}' | base64 -d; echo
+   kubectl -n {{ .Release.Namespace }} exec -it deploy/{{ include "agentic-guard-demo.fullname" . }}-backend -- \
+     python -m app.cli create-admin --username admin --setup-token "<paste the token above>"
+
+4. Access the app:
+{{- if .Values.ingress.enabled }}
+   {{ if .Values.ingress.tls.enabled }}https{{ else }}http{{ end }}://{{ .Values.ingress.host }}
+{{- else }}
+   No ingress configured — port-forward instead:
+   kubectl -n {{ .Release.Namespace }} port-forward svc/frontend 3000:{{ .Values.service.frontend.port }}
+   Then open http://localhost:3000
+{{- end }}
+
+5. Known gap: the default-seeded "filesystem" MCP tool server's demo-folder
+   volume mount is honored by ToolHive's cli/api integration modes and by
+   the Docker backend, but NOT yet by this chart's k8s (Operator) mode —
+   ToolHiveKubernetesRuntime (app/mcp_runtime/toolhive_k8s_runtime.py)
+   doesn't wire volumes into the MCPServer spec yet. The "fetch" tool is
+   unaffected (no volume needed). Use toolhive.mode=api against a
+   separately-deployed `thv serve` if you need the filesystem demo tool's
+   volume mount in-cluster today.

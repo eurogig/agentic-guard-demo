@@ -1,0 +1,24 @@
+# LiteLLM proxy config for the bundled `litellm` Compose service.
+#
+# This file is safe to commit — secrets are referenced via
+# `os.environ/VAR_NAME` (LiteLLM's standard pattern) and substituted at
+# container startup from your .env, never written here directly. Replace
+# the placeholder `api_base` values with your actual endpoint(s) — e.g.
+# Check Point's internal Azure OpenAI gateway, an OpenRouter/Kong AI
+# Gateway endpoint, or a direct OpenAI/Anthropic base URL.
+#
+# Once running, point the app's LLM admin tab at this proxy: kind=gateway,
+# provider=litellm, base_url=http://litellm:4000 (the Compose service
+# name), api_key=<your LITELLM_MASTER_KEY>.
+
+model_list:
+  - model_name: gpt-4o
+    litellm_params:
+      model: azure/gpt-4o
+      api_base: os.environ/AZURE_API_BASE
+      api_key: os.environ/AZURE_API_KEY
+      api_version: os.environ/AZURE_API_VERSION
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  database_url: os.environ/DATABASE_URL

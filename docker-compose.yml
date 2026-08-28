@@ -1,0 +1,100 @@
+# One-time host setup before `docker compose up`:
+#
+#   thv serve --host 0.0.0.0 --port 8080 &
+#
+# Run directly on the host machine (Linux/Mac/Windows all work, no
+# ToolHive Desktop app required) — NOT bundled as a container in this
+# file. See the TOOLHIVE_API_URL comment below the backend service for
+# why: ToolHive's per-workload proxy only binds to the loopback interface
+# of whatever process runs `thv serve`, so it must be the real host, not
+# a nested container, for the backend's api-mode client to reach it via
+# host.docker.internal.
+name: agentic-guard-demo
+
+services:
+  backend:
+    build: ./backend
+    ports:
+      - "8000:8000"
+    environment:
+      MASTER_KEY: ${MASTER_KEY:?set MASTER_KEY in .env — see .env.example}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env — see .env.example}
+      ADMIN_SETUP_TOKEN: ${ADMIN_SETUP_TOKEN:-}
+      DATABASE_URL: ${DATABASE_URL:-}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      CORS_ORIGINS: http://localhost:3000
+      TOOLHIVE_MODE: api
+      # Points at a HOST-run `thv serve` (see the file header) via
+      # host.docker.internal, not a bundled toolhive service — confirmed
+      # via live testing that a containerized ToolHive's per-workload proxy
+      # is unreachable from sibling containers (its proxy binds 127.0.0.1
+      # of its own container's netns only; verified unreachable via the
+      # Compose network, via host.docker.internal, and even by sharing its
+      # network namespace directly). A host-run `thv serve`'s 127.0.0.1 is
+      # the real host loopback, which host.docker.internal does reliably
+      # forward to.
+      TOOLHIVE_API_URL: http://host.docker.internal:8080
+      # ToolHive's create/list API always reports workload endpoints as
+      # 127.0.0.1 (its own convention, regardless of --host) -- meaning
+      # "wherever thv serve's process runs", i.e. the real host here. This
+      # container's own 127.0.0.1 is itself, so the returned URL needs the
+      # same host.docker.internal rewrite to be reachable.
+      TOOLHIVE_ENDPOINT_HOST_OVERRIDE: host.docker.internal
+      TOOL_VOLUME_BASE_DIR: /app/data/tool-volumes
+    volumes:
+      - backend-data:/app/data
+    extra_hosts:
+      # host.docker.internal resolves automatically on Docker Desktop
+      # (Mac/Windows) but needs this explicit mapping on Linux.
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+
+  # Optional: an LLM gateway for teams without a direct OpenAI/Anthropic
+  # key (the common case per the demo team's actual access) — point the
+  # LLM admin tab at kind=gateway, provider=litellm, base_url=
+  # http://litellm:4000. Uses the same pinned image as the old demo.
+  litellm:
+    image: litellm/litellm-database:v1.82.3
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-sk-demo-master-key}
+      DATABASE_URL: postgresql://litellm:litellm@litellm-postgres:5432/litellm
+      AZURE_API_BASE: ${AZURE_API_BASE:-}
+      AZURE_API_KEY: ${AZURE_API_KEY:-}
+      AZURE_API_VERSION: ${AZURE_API_VERSION:-2024-06-01}
+    volumes:
+      - ./litellm/config.yaml:/app/config.yaml:ro
+    command: ["--config", "/app/config.yaml"]
+    depends_on:
+      litellm-postgres:
+        condition: service_healthy
+    profiles: ["gateway"] # `docker compose --profile gateway up` to include it
+
+  litellm-postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: litellm
+      POSTGRES_PASSWORD: litellm
+      POSTGRES_DB: litellm
+    volumes:
+      - litellm-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U litellm"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    profiles: ["gateway"]
+
+volumes:
+  backend-data:
+  litellm-postgres-data:

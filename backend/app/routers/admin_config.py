@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+import asyncio
+
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.db.deps import get_db
@@ -8,8 +10,10 @@ from app.db.models.app_config import AppConfig, Credential
 from app.db.models.auth import AdminUser
 from app.db.models.llm import LlmProviderConfig
 from app.guardrails.factory import get_guardrail_config
+from app.llm.factory import get_llm_provider
+from app.llm.model_catalog import GATEWAY_FALLBACK_MODELS, STATIC_MODEL_CATALOG
 from app.schemas.branding import BrandingOut, BrandingUpdate
-from app.schemas.llm import LlmProviderConfigCreate, LlmProviderConfigOut
+from app.schemas.llm import LlmProviderConfigCreate, LlmProviderConfigOut, LlmProviderConfigUpdate
 from app.security.auth import get_current_admin
 
 # Every route below requires an authenticated admin session — enforced at
@@ -54,6 +58,7 @@ def _to_llm_out(db: Session, row: LlmProviderConfig) -> LlmProviderConfigOut:
         id=row.id,
         kind=row.kind,
         provider=row.provider,
+        nickname=row.nickname,
         base_url=row.base_url,
         model=row.model,
         temperature=row.temperature,
@@ -76,6 +81,7 @@ def create_llm_config(
     row = LlmProviderConfig(
         kind=payload.kind,
         provider=payload.provider,
+        nickname=payload.nickname,
         base_url=payload.base_url,
         model=payload.model,
         temperature=payload.temperature,
@@ -92,13 +98,85 @@ def create_llm_config(
     return _to_llm_out(db, row)
 
 
+@router.put("/llm/{config_id}", response_model=LlmProviderConfigOut)
+def update_llm_config(
+    config_id: int,
+    payload: LlmProviderConfigUpdate,
+    db: Session = Depends(get_db),
+    _: AdminUser = Depends(get_current_admin),
+):
+    row = db.get(LlmProviderConfig, config_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Not found")
+    updates = payload.model_dump(exclude_unset=True, exclude={"api_key"})
+    for field, value in updates.items():
+        setattr(row, field, value)
+    if payload.api_key:
+        Credential.set_value(db, row.credential_scope, "api_key", payload.api_key)
+    db.commit()
+    return _to_llm_out(db, row)
+
+
+def _static_model_options(kind: str, provider: str) -> dict:
+    if kind == "direct":
+        if provider == "azure_openai":
+            return {"models": [], "source": "freeform"}
+        return {"models": STATIC_MODEL_CATALOG.get(provider, []), "source": "static"}
+    return {"models": GATEWAY_FALLBACK_MODELS, "source": "fallback"}
+
+
+@router.get("/llm/models")
+def get_llm_model_options_static(kind: str, provider: str, _: AdminUser = Depends(get_current_admin)):
+    """For the create form, before a row exists yet -- static/curated only,
+    never a live fetch (an admin-typed base_url that hasn't been saved is
+    an unvetted URL; deliberately not opening a second URL-fetching surface
+    parallel to security/url_allowlist.py, which exists specifically for
+    already-registered external tool-server endpoints)."""
+    return _static_model_options(kind, provider)
+
+
+@router.get("/llm/{config_id}/models")
+async def get_llm_model_options_for_config(
+    config_id: int, db: Session = Depends(get_db), _: AdminUser = Depends(get_current_admin)
+):
+    """For an already-saved row -- gateways get a live /v1/models fetch
+    (using that row's own saved credential) with a fallback on any
+    failure; direct providers just return the static catalog."""
+    row = db.get(LlmProviderConfig, config_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Not found")
+    if row.kind == "direct":
+        return _static_model_options(row.kind, row.provider)
+    try:
+        provider = get_llm_provider(db, override_config_id=config_id)
+        models = await asyncio.wait_for(provider.list_models(), timeout=5.0)
+        return {"models": models, "source": "live"}
+    except Exception:
+        return {"models": GATEWAY_FALLBACK_MODELS, "source": "fallback"}
+
+
 @router.post("/llm/{config_id}/activate", response_model=LlmProviderConfigOut)
 def activate_llm_config(config_id: int, db: Session = Depends(get_db), _: AdminUser = Depends(get_current_admin)):
-    db.query(LlmProviderConfig).update({LlmProviderConfig.is_active: False})
     row = db.get(LlmProviderConfig, config_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Not found")
+    db.query(LlmProviderConfig).update({LlmProviderConfig.is_active: False})
     row.is_active = True
     db.commit()
     return _to_llm_out(db, row)
+
+
+@router.delete("/llm/{config_id}")
+def delete_llm_config(config_id: int, db: Session = Depends(get_db), _: AdminUser = Depends(get_current_admin)):
+    row = db.get(LlmProviderConfig, config_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Not found")
+    if row.is_active:
+        raise HTTPException(status_code=400, detail="Cannot delete the active provider. Activate a different one first.")
+    Credential.delete_scope(db, row.credential_scope)
+    db.delete(row)
+    db.commit()
+    return {"ok": True}
 
 
 # ---- Security (guardrail) tab ----

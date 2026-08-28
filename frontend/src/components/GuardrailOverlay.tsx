@@ -5,6 +5,8 @@ import type { GuardrailEvent, ToolTrace } from '../types'
 interface Props {
   events: GuardrailEvent[]
   toolTraces: ToolTrace[]
+  answeredByProvider?: string | null
+  answeredByModel?: string | null
   onClose: () => void
 }
 
@@ -54,7 +56,7 @@ const TONE_STYLES = {
   block: { border: 'border-red-300', bg: 'bg-red-50', icon: ShieldAlert, iconColor: 'text-red-600' },
 }
 
-export default function GuardrailOverlay({ events, toolTraces, onClose }: Props) {
+export default function GuardrailOverlay({ events, toolTraces, answeredByProvider, answeredByModel, onClose }: Props) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
       <div className="max-h-[80vh] w-full max-w-lg overflow-y-auto rounded-lg bg-white p-5 shadow-xl">
@@ -64,6 +66,13 @@ export default function GuardrailOverlay({ events, toolTraces, onClose }: Props)
             <X size={20} />
           </button>
         </div>
+
+        {(answeredByProvider || answeredByModel) && (
+          <p className="mb-3 text-xs text-slate-500">
+            Answered via <span className="font-medium text-slate-700">{answeredByProvider}</span>
+            {answeredByModel && <> · {answeredByModel}</>}
+          </p>
+        )}
 
         <h3 className="mb-2 text-sm font-medium text-slate-600">Guardrail checks this turn</h3>
         <div className="mb-4 space-y-2">

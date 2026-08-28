@@ -37,3 +37,14 @@ def test_two_encryptions_of_same_plaintext_differ():
     a = encrypt("same-value")
     b = encrypt("same-value")
     assert a != b
+
+
+def test_malformed_base64_raises_decryption_error_not_binascii_error():
+    # Real bug caught while testing the DecryptionError-catching 503 fix:
+    # base64.b64decode's default lenient mode either silently mangles
+    # invalid input or raises binascii.Error, neither of which callers were
+    # catching — only AESGCM's InvalidTag was. A corrupted/tampered
+    # `credentials` row must fail the same, catchable way regardless of
+    # which layer (base64 vs AEAD) first detects the corruption.
+    with pytest.raises(DecryptionError):
+        decrypt_from_b64("not-valid-base64-ciphertext-at-all")

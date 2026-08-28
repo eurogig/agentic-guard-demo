@@ -14,6 +14,7 @@ class LlmProviderConfigOut(BaseModel):
     id: int
     kind: str
     provider: str
+    nickname: Optional[str]
     base_url: str
     model: str
     temperature: Optional[float]
@@ -25,9 +26,23 @@ class LlmProviderConfigOut(BaseModel):
 class LlmProviderConfigCreate(BaseModel):
     kind: str  # "direct" | "gateway"
     provider: str
+    nickname: Optional[str] = None
     base_url: str = ""
     model: str
     temperature: Optional[float] = None
     extra_json: dict = {}
     api_key: Optional[str] = None  # write-only; never echoed back
     is_active: bool = False
+
+
+class LlmProviderConfigUpdate(BaseModel):
+    """`kind`/`provider` are deliberately not editable here -- they determine
+    credential-scope and dispatch semantics; a real provider swap is a
+    delete + recreate, not an edit."""
+
+    nickname: Optional[str] = None
+    base_url: Optional[str] = None
+    model: Optional[str] = None
+    temperature: Optional[float] = None
+    extra_json: Optional[dict] = None
+    api_key: Optional[str] = None  # write-only; rotates the stored credential if provided

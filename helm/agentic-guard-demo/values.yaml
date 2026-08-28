@@ -1,0 +1,85 @@
+# This chart is designed for one release per namespace (matching the
+# "per-SE local/remote instance" deployment model — not a shared
+# multi-tenant install). The backend/frontend Service names are fixed
+# ("backend"/"frontend", not templated with the release name) so the
+# frontend's baked-in nginx config (proxy_pass http://backend:8000/) works
+# unmodified in-cluster, the same way it does under Docker Compose.
+
+image:
+  backend:
+    repository: agentic-guard-demo-backend
+    tag: latest
+    pullPolicy: IfNotPresent
+  frontend:
+    repository: agentic-guard-demo-frontend
+    tag: latest
+    pullPolicy: IfNotPresent
+
+# SQLite (default, empty databaseUrl) only supports a single backend
+# replica — fine for a demo. Set databaseUrl to a postgresql+psycopg://
+# DSN (via an existingSecret key, never inline here) and raise
+# replicaCount for a shared/always-on install.
+replicaCount: 1
+
+# --- Secrets ---
+# MASTER_KEY encrypts LLM/guardrail credentials at rest (AES-256-GCM) --
+# it must never change once real data exists, or that data becomes
+# permanently undecryptable. JWT_SECRET signs admin session cookies.
+# ADMIN_SETUP_TOKEN gates the one-time `create-admin` CLI command (see
+# NOTES.txt after install).
+#
+# Per org policy these must never be hardcoded/committed. Two options:
+#   1. (recommended for a real/shared cluster) Pre-create a Secret
+#      yourself (kubectl create secret generic ... or via your own
+#      secret-management tooling) and set secrets.existingSecret to its
+#      name. Required keys: MASTER_KEY, JWT_SECRET, ADMIN_SETUP_TOKEN.
+#   2. (convenient for a disposable local/kind/minikube demo) Leave
+#      existingSecret empty — the chart generates random values on first
+#      install and preserves them across `helm upgrade` (via `lookup`, so
+#      this does NOT work with `helm template`/fully client-side
+#      dry-runs — use `helm install`/`upgrade` against a real cluster).
+secrets:
+  existingSecret: ""
+
+# --- Database ---
+database:
+  url: "" # empty = SQLite on a PVC (see persistence below); or a postgresql+psycopg:// DSN
+
+persistence:
+  enabled: true
+  size: 1Gi
+  storageClassName: ""
+
+# --- ToolHive (MCP tool execution) ---
+# "k8s" (default) requires the ToolHive Operator already installed in
+# this cluster (https://docs.stacklok.com/toolhive/tutorials/toolhive-operator)
+# -- this chart does not install the Operator itself, only the RBAC this
+# app's own backend needs to create/delete MCPServer custom resources in
+# the given namespace. "api" is for pointing at a separately-deployed
+# `thv serve` Service instead of the Operator; set toolhive.apiUrl in
+# that case and toolhive.mode to "api" (no extra RBAC is created).
+toolhive:
+  mode: k8s
+  namespace: toolhive-system
+  apiUrl: ""
+
+cookieSecure: true
+corsOrigins: "" # comma-separated; defaults to the ingress host (https) when ingress is enabled, else empty
+
+service:
+  backend:
+    port: 8000
+  frontend:
+    port: 3000
+
+ingress:
+  enabled: false
+  className: ""
+  host: ""
+  tls:
+    enabled: false
+    secretName: ""
+
+resources:
+  backend: {}
+  frontend: {}

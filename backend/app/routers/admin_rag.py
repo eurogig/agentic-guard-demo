@@ -11,10 +11,16 @@ from app.rag.ingest import clear_all_sources, delete_source, ingest_bytes, resol
 from app.rag.seed_pack import generate_seed_pack
 from app.schemas.rag import RagSourceOut, SeedPackRequest
 from app.security.auth import get_current_admin
+from app.security.crypto import DecryptionError
 
 router = APIRouter(prefix="/api/admin/rag", tags=["admin-rag"], dependencies=[Depends(get_current_admin)])
 
 _MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB — generous for demo text/PDF docs, bounded to avoid abuse
+
+_DECRYPTION_ERROR_DETAIL = (
+    "The configured LLM provider's stored credential could not be decrypted "
+    "(e.g. after a MASTER_KEY rotation). Re-enter its API key in the LLM admin tab."
+)
 
 
 def _require_llm(db: Session):
@@ -23,6 +29,8 @@ def _require_llm(db: Session):
         provider = get_llm_provider(db)
     except NoActiveLlmProviderError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except DecryptionError as exc:
+        raise HTTPException(status_code=503, detail=_DECRYPTION_ERROR_DETAIL) from exc
     return cfg, provider
 
 

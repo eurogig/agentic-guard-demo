@@ -1,0 +1,87 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "agentic-guard-demo.fullname" . }}-backend
+  labels:
+    {{- include "agentic-guard-demo.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backend
+spec:
+  # SQLite (the default, empty database.url) does not support concurrent
+  # writers across multiple pods -- only raise this if database.url points
+  # at Postgres.
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "agentic-guard-demo.labels" . | nindent 6 }}
+      app.kubernetes.io/component: backend
+  template:
+    metadata:
+      labels:
+        {{- include "agentic-guard-demo.labels" . | nindent 8 }}
+        app.kubernetes.io/component: backend
+    spec:
+      serviceAccountName: {{ include "agentic-guard-demo.fullname" . }}-backend
+      containers:
+        - name: backend
+          image: "{{ .Values.image.backend.repository }}:{{ .Values.image.backend.tag }}"
+          imagePullPolicy: {{ .Values.image.backend.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: MASTER_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "agentic-guard-demo.secretName" . }}
+                  key: MASTER_KEY
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "agentic-guard-demo.secretName" . }}
+                  key: JWT_SECRET
+            - name: ADMIN_SETUP_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "agentic-guard-demo.secretName" . }}
+                  key: ADMIN_SETUP_TOKEN
+            - name: DATABASE_URL
+              value: {{ .Values.database.url | quote }}
+            - name: COOKIE_SECURE
+              value: {{ .Values.cookieSecure | quote }}
+            - name: CORS_ORIGINS
+              value: {{ include "agentic-guard-demo.corsOrigins" . | quote }}
+            - name: TOOLHIVE_MODE
+              value: {{ .Values.toolhive.mode | quote }}
+            - name: TOOLHIVE_K8S_NAMESPACE
+              value: {{ .Values.toolhive.namespace | quote }}
+            {{- if eq .Values.toolhive.mode "api" }}
+            - name: TOOLHIVE_API_URL
+              value: {{ .Values.toolhive.apiUrl | quote }}
+            {{- end }}
+            - name: TOOL_VOLUME_BASE_DIR
+              value: /app/data/tool-volumes
+          volumeMounts:
+            - name: data
+              mountPath: /app/data
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.resources.backend | nindent 12 }}
+      volumes:
+        - name: data
+          {{- if .Values.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "agentic-guard-demo.fullname" . }}-backend-data
+          {{- else }}
+          emptyDir: {}
+          {{- end }}

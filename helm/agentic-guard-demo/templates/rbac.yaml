@@ -1,0 +1,33 @@
+{{- if eq .Values.toolhive.mode "k8s" }}
+# Scoped narrowly to the one CRD the backend's ToolHiveKubernetesRuntime
+# manages (app/mcp_runtime/toolhive_k8s_runtime.py) -- create/get/delete to
+# launch and tear down MCP tool servers, list/watch so a future
+# capabilities-refresh can enumerate them. No other resources, no
+# cluster-admin, per org policy (agents must run under a narrowly scoped
+# identity, never with broad/admin permissions).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "agentic-guard-demo.fullname" . }}-mcpserver-manager
+  labels:
+    {{- include "agentic-guard-demo.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["toolhive.stacklok.dev"]
+    resources: ["mcpservers"]
+    verbs: ["get", "list", "watch", "create", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "agentic-guard-demo.fullname" . }}-mcpserver-manager
+  labels:
+    {{- include "agentic-guard-demo.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "agentic-guard-demo.fullname" . }}-mcpserver-manager
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "agentic-guard-demo.fullname" . }}-backend
+    namespace: {{ .Release.Namespace }}
+{{- end }}

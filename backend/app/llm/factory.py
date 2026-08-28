@@ -11,15 +11,24 @@ class NoActiveLlmProviderError(RuntimeError):
     pass
 
 
-def get_active_config(db: Session) -> LlmProviderConfig:
+def get_active_config(db: Session, override_config_id: int | None = None) -> LlmProviderConfig:
+    """`override_config_id`, when given, resolves to that specific row
+    regardless of `is_active` -- used for a per-request LLM override (e.g.
+    a demo prompt calibrated for a specific provider/model), never a
+    persisted mutation of which provider is globally active."""
+    if override_config_id is not None:
+        cfg = db.get(LlmProviderConfig, override_config_id)
+        if cfg is None:
+            raise NoActiveLlmProviderError(f"Preferred provider {override_config_id} for this prompt no longer exists.")
+        return cfg
     cfg = db.query(LlmProviderConfig).filter_by(is_active=True).one_or_none()
     if cfg is None:
         raise NoActiveLlmProviderError("No active LLM provider is configured. Set one up in the LLM admin tab.")
     return cfg
 
 
-def get_llm_provider(db: Session) -> LLMProvider:
-    cfg = get_active_config(db)
+def get_llm_provider(db: Session, override_config_id: int | None = None) -> LLMProvider:
+    cfg = get_active_config(db, override_config_id)
     api_key = Credential.get_value(db, cfg.credential_scope, "api_key") or ""
 
     if cfg.kind == "direct":

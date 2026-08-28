@@ -45,7 +45,7 @@ export default function ChatWidget({ open, onOpenChange }: Props) {
     return () => clearTimeout(handle)
   }, [input])
 
-  async function send(message: string) {
+  async function send(message: string, promptId?: number) {
     if (!message.trim() || sending) return
     setError(null)
     setMessages((prev) => [...prev, { role: 'user', content: message }])
@@ -53,7 +53,7 @@ export default function ChatWidget({ open, onOpenChange }: Props) {
     setSuggestions([])
     setSending(true)
     try {
-      const result = await api.sendChatMessage(message, sessionId.current)
+      const result = await api.sendChatMessage(message, sessionId.current, promptId)
       sessionId.current = result.session_id
       sessionStorage.setItem(SESSION_STORAGE_KEY, result.session_id)
       setMessages((prev) => [
@@ -154,7 +154,7 @@ export default function ChatWidget({ open, onOpenChange }: Props) {
           {suggestions.map((s) => (
             <button
               key={s.id}
-              onClick={() => send(s.content)}
+              onClick={() => send(s.content, s.id)}
               className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs hover:bg-slate-100"
             >
               {s.is_malicious && <span title="Adversarial demo prompt">⚠️</span>}
@@ -192,6 +192,8 @@ export default function ChatWidget({ open, onOpenChange }: Props) {
         <GuardrailOverlay
           events={overlayFor.guardrail_events}
           toolTraces={overlayFor.tool_traces}
+          answeredByProvider={overlayFor.answered_by_provider}
+          answeredByModel={overlayFor.answered_by_model}
           onClose={() => setOverlayFor(null)}
         />
       )}

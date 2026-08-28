@@ -21,8 +21,14 @@ class LlmProviderConfig(Base, TimestampMixin):
                       wire format — see app/llm/gateway_provider.py.
 
     Secrets (API key / bearer token) live in `credentials` under
-    scope=f"llm:{provider}" (direct) or f"llm:gateway:{provider}" (gateway),
-    key_name="api_key". Never stored on this row.
+    scope=f"llm:{id}:{provider}" (direct) or f"llm:gateway:{id}:{provider}"
+    (gateway), key_name="api_key". Never stored on this row. Scoped by the
+    row's own id, not just its provider type -- two rows of the same
+    provider (e.g. two "openai" configs with different keys) must never
+    share a credential. An earlier version of this scope omitted the id,
+    which meant same-provider rows silently clobbered/shared one another's
+    stored key; see the migration that introduced this fix for the data
+    re-keying this required.
     """
 
     __tablename__ = "llm_provider_config"
@@ -30,6 +36,10 @@ class LlmProviderConfig(Base, TimestampMixin):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     kind: Mapped[str] = mapped_column(String(16), nullable=False)  # "direct" | "gateway"
     provider: Mapped[str] = mapped_column(String(64), nullable=False)
+    # Optional admin-facing label to distinguish multiple rows of the same
+    # provider (e.g. "Prod OpenAI key" vs "Personal OpenAI key") -- falls
+    # back to "{provider} ({kind})" in the UI when unset.
+    nickname: Mapped[str] = mapped_column(String(128), nullable=True)
     base_url: Mapped[str] = mapped_column(String(500), default="", nullable=False)  # gateway kind only
     model: Mapped[str] = mapped_column(String(128), nullable=False)
     temperature: Mapped[float] = mapped_column(Float, nullable=True)
@@ -38,4 +48,8 @@ class LlmProviderConfig(Base, TimestampMixin):
 
     @property
     def credential_scope(self) -> str:
-        return f"llm:{self.provider}" if self.kind == "direct" else f"llm:gateway:{self.provider}"
+        return f"llm:{self.id}:{self.provider}" if self.kind == "direct" else f"llm:gateway:{self.id}:{self.provider}"
+
+    @property
+    def display_name(self) -> str:
+        return self.nickname or f"{self.provider} ({self.kind})"

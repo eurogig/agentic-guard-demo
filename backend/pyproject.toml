@@ -33,6 +33,11 @@ dev = [
     "pytest-asyncio>=0.24",
     "pytest-cov>=5.0",
 ]
+# Only needed for ToolHiveKubernetesRuntime — most deployments (local
+# Docker Compose) never touch this, so it's not a base dependency.
+k8s = [
+    "kubernetes>=30",
+]
 
 [tool.ruff]
 line-length = 120

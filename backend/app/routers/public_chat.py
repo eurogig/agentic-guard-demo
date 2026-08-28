@@ -15,6 +15,12 @@ from app.rag.ingest import query_context, resolve_embedding_model
 from app.schemas.branding import BrandingOut
 from app.schemas.chat import ChatRequest, ChatResponse, GuardrailEventOut, ToolTraceOut
 from app.schemas.prompts import DemoPromptPublicOut
+from app.security.crypto import DecryptionError
+
+_DECRYPTION_ERROR_DETAIL = (
+    "The configured LLM provider's stored credential could not be decrypted "
+    "(e.g. after a MASTER_KEY rotation). Re-enter its API key in the LLM admin tab."
+)
 
 # No admin auth dependency here on purpose — these are the public-facing
 # demo surfaces (landing page branding + chat). Every response model is a
@@ -39,11 +45,25 @@ def search_demo_prompts(q: str = "", db: Session = Depends(get_db)):
 
 @router.post("/chat", response_model=ChatResponse)
 async def chat(payload: ChatRequest, db: Session = Depends(get_db)) -> ChatResponse:
+    # If this message came from selecting a demo-prompt suggestion, and
+    # that prompt has a preferred provider/model, apply it as a
+    # per-request override -- resolves a SPECIFIC row regardless of
+    # is_active, never mutates which provider is globally active (see
+    # get_active_config's override_config_id). Falls through to the
+    # normal active-provider behavior unchanged if prompt_id is absent or
+    # the prompt has no preference.
+    demo_prompt = db.get(DemoPrompt, payload.prompt_id) if payload.prompt_id is not None else None
+    override_config_id = demo_prompt.preferred_llm_provider_id if demo_prompt else None
+
     try:
-        llm_config = get_active_config(db)
-        provider = get_llm_provider(db)
+        llm_config = get_active_config(db, override_config_id)
+        provider = get_llm_provider(db, override_config_id)
     except NoActiveLlmProviderError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except DecryptionError as exc:
+        raise HTTPException(status_code=503, detail=_DECRYPTION_ERROR_DETAIL) from exc
+
+    effective_model = demo_prompt.preferred_model if (demo_prompt and demo_prompt.preferred_model) else llm_config.model
 
     rag_query_fn = None
     has_rag_sources = db.query(RagSource.id).filter(RagSource.chunks_count > 0).first() is not None
@@ -63,7 +83,7 @@ async def chat(payload: ChatRequest, db: Session = Depends(get_db)) -> ChatRespo
         session_id=payload.session_id,
         user_message=payload.message,
         provider=provider,
-        model=llm_config.model,
+        model=effective_model,
         temperature=llm_config.temperature,
         tools=tools,
         tool_executor=tool_executor if tools else None,
@@ -75,6 +95,8 @@ async def chat(payload: ChatRequest, db: Session = Depends(get_db)) -> ChatRespo
         response=result.response,
         stopped_reason=result.stopped_reason,
         session_reset=result.session_reset,
+        answered_by_provider=llm_config.display_name,
+        answered_by_model=effective_model,
         guardrail_events=[
             GuardrailEventOut(
                 checkpoint=g.checkpoint.value if hasattr(g.checkpoint, "value") else g.checkpoint,

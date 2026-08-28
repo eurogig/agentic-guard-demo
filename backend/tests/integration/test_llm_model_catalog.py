@@ -1,0 +1,63 @@
+"""Covers the model-whitelist/combobox routes: static per-vendor catalog
+for direct providers, live-fetch-with-fallback for gateways, free text
+(empty list) for Azure since deployment names are admin-defined."""
+
+from __future__ import annotations
+
+
+def test_static_catalog_for_openai(admin_client):
+    resp = admin_client.get("/api/admin/config/llm/models?kind=direct&provider=openai")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["source"] == "static"
+    assert "gpt-4o" in body["models"]
+
+
+def test_azure_openai_returns_empty_freeform(admin_client):
+    resp = admin_client.get("/api/admin/config/llm/models?kind=direct&provider=azure_openai")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["source"] == "freeform"
+    assert body["models"] == []
+
+
+def test_unknown_direct_provider_returns_empty_list_not_an_error(admin_client):
+    resp = admin_client.get("/api/admin/config/llm/models?kind=direct&provider=totally-made-up")
+    assert resp.status_code == 200
+    assert resp.json()["models"] == []
+
+
+def test_gateway_kind_returns_fallback_list_for_the_create_form(admin_client):
+    resp = admin_client.get("/api/admin/config/llm/models?kind=gateway&provider=litellm")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["source"] == "fallback"
+    assert len(body["models"]) > 0
+
+
+def test_per_config_models_for_direct_provider_ignores_live_fetch(admin_client):
+    created = admin_client.post(
+        "/api/admin/config/llm", json={"kind": "direct", "provider": "anthropic", "model": "claude-sonnet-5"}
+    ).json()
+    resp = admin_client.get(f"/api/admin/config/llm/{created['id']}/models")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["source"] == "static"
+    assert "claude-sonnet-4-5-20250929" in body["models"]
+
+
+def test_per_config_models_for_gateway_falls_back_when_fetch_fails(admin_client):
+    # No real gateway is running at this base_url -- the live fetch must
+    # fail closed to the fallback list, not error out.
+    created = admin_client.post(
+        "/api/admin/config/llm",
+        json={"kind": "gateway", "provider": "litellm", "base_url": "http://127.0.0.1:1", "model": "gpt-4o"},
+    ).json()
+    resp = admin_client.get(f"/api/admin/config/llm/{created['id']}/models")
+    assert resp.status_code == 200
+    assert resp.json()["source"] == "fallback"
+
+
+def test_per_config_models_for_unknown_id_is_404(admin_client):
+    resp = admin_client.get("/api/admin/config/llm/999999/models")
+    assert resp.status_code == 404

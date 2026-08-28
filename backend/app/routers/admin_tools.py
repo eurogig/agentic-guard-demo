@@ -1,17 +1,15 @@
 from __future__ import annotations
 
-from pathlib import Path
-
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from app.config import get_settings
 from app.db.deps import get_db
 from app.db.models.tools import ToolCapability, ToolServer
 from app.mcp_client.registry import discover_capabilities
 from app.mcp_runtime.factory import get_tool_runtime
 from app.schemas.tools import ToolCapabilityOut, ToolServerCreate, ToolServerOut
 from app.security.auth import get_current_admin
+from app.security.tool_volumes import ToolVolumePathError, resolve_tool_volume_host_path
 from app.security.url_allowlist import UrlNotAllowedError, validate_tool_endpoint
 
 router = APIRouter(prefix="/api/admin/tools", tags=["admin-tools"], dependencies=[Depends(get_current_admin)])
@@ -21,19 +19,10 @@ _VALID_TRANSPORTS = {"sse", "streamable_http"}
 
 
 def _validate_volume_host_path(host_path: str) -> str:
-    """Every launched-server volume mount must resolve inside
-    TOOL_VOLUME_BASE_DIR — fixes the old app's unrestricted host directory
-    mounting (any admin-supplied path could be bind-mounted into a
-    container)."""
-    base = Path(get_settings().tool_volume_base_dir).resolve()
-    base.mkdir(parents=True, exist_ok=True)
-    resolved = Path(host_path).resolve()
-    if resolved != base and base not in resolved.parents:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Volume host path {host_path!r} must be inside {base} (TOOL_VOLUME_BASE_DIR)",
-        )
-    return str(resolved)
+    try:
+        return resolve_tool_volume_host_path(host_path)
+    except ToolVolumePathError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 def _to_out(db: Session, server: ToolServer) -> ToolServerOut:

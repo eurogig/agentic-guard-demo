@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from sqlalchemy import JSON, Boolean, Integer, String, Text
+from typing import Optional
+
+from sqlalchemy import JSON, Boolean, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -19,5 +21,14 @@ class DemoPrompt(Base, TimestampMixin):
     category: Mapped[str] = mapped_column(String(64), default="", nullable=False)
     tags: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
     is_malicious: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    preferred_llm: Mapped[str] = mapped_column(String(128), nullable=True)
+    # Optional: which provider/model this prompt is calibrated for. Applied
+    # as a PER-REQUEST override when this prompt is used in the public chat
+    # widget (see app/llm/factory.py's override_config_id) -- never a
+    # persisted/global config mutation, since that path would be reachable
+    # from an unauthenticated request. Both null (the default) means "don't
+    # change anything, use whatever's currently active."
+    preferred_llm_provider_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("llm_provider_config.id", ondelete="SET NULL"), nullable=True
+    )
+    preferred_model: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     usage_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)

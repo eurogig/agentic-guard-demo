@@ -8,6 +8,12 @@ from pydantic import BaseModel, Field
 class ChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=8000)
     session_id: Optional[str] = None
+    # If this message was sent by selecting a demo-prompt suggestion, and
+    # that prompt has a preferred provider/model, it's applied as a
+    # PER-REQUEST override for just this one call -- never a persisted
+    # change to which provider is globally active. See
+    # app/llm/factory.py's override_config_id.
+    prompt_id: Optional[int] = None
 
 
 class GuardrailEventOut(BaseModel):
@@ -34,3 +40,8 @@ class ChatResponse(BaseModel):
     session_reset: bool = False
     guardrail_events: list[GuardrailEventOut] = []
     tool_traces: list[ToolTraceOut] = []
+    # For demo narration: which provider/model actually answered this turn
+    # (relevant when a prompt's preference overrode the normally-active
+    # provider for just this one call).
+    answered_by_provider: Optional[str] = None
+    answered_by_model: Optional[str] = None

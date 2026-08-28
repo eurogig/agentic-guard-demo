@@ -38,10 +38,10 @@ export const api = {
   getBranding: () => request<Branding>('/public/branding'),
   searchDemoPrompts: (q: string) =>
     request<DemoPrompt[]>(`/public/demo-prompts${q ? `?q=${encodeURIComponent(q)}` : ''}`),
-  sendChatMessage: (message: string, sessionId: string | null) =>
+  sendChatMessage: (message: string, sessionId: string | null, promptId?: number | null) =>
     request<ChatResponse>('/public/chat', {
       method: 'POST',
-      body: JSON.stringify({ message, session_id: sessionId }),
+      body: JSON.stringify({ message, session_id: sessionId, prompt_id: promptId ?? null }),
     }),
 
   // --- admin: auth ---
@@ -67,8 +67,17 @@ export const api = {
   listLlmConfigs: () => request<LlmProviderConfig[]>('/admin/config/llm'),
   createLlmConfig: (payload: Record<string, unknown>) =>
     request<LlmProviderConfig>('/admin/config/llm', { method: 'POST', body: JSON.stringify(payload) }),
+  updateLlmConfig: (id: number, payload: Record<string, unknown>) =>
+    request<LlmProviderConfig>(`/admin/config/llm/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  deleteLlmConfig: (id: number) => request<{ ok: boolean }>(`/admin/config/llm/${id}`, { method: 'DELETE' }),
   activateLlmConfig: (id: number) =>
     request<LlmProviderConfig>(`/admin/config/llm/${id}/activate`, { method: 'POST' }),
+  getLlmModelOptionsStatic: (kind: string, provider: string) =>
+    request<{ models: string[]; source: string }>(
+      `/admin/config/llm/models?kind=${encodeURIComponent(kind)}&provider=${encodeURIComponent(provider)}`,
+    ),
+  getLlmModelOptionsForConfig: (configId: number) =>
+    request<{ models: string[]; source: string }>(`/admin/config/llm/${configId}/models`),
 
   // --- admin: security/guardrail ---
   getSecurityConfig: () => request<GuardrailConfigOut>('/admin/config/security'),

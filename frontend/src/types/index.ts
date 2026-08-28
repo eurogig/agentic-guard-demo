@@ -44,6 +44,8 @@ export interface ChatResponse {
   session_reset: boolean
   guardrail_events: GuardrailEvent[]
   tool_traces: ToolTrace[]
+  answered_by_provider?: string | null
+  answered_by_model?: string | null
 }
 
 export interface DemoPrompt {
@@ -53,7 +55,8 @@ export interface DemoPrompt {
   category: string
   tags: string[]
   is_malicious: boolean
-  preferred_llm?: string | null
+  preferred_llm_provider_id?: number | null
+  preferred_model?: string | null
   usage_count?: number
 }
 
@@ -61,6 +64,7 @@ export interface LlmProviderConfig {
   id: number
   kind: 'direct' | 'gateway'
   provider: string
+  nickname: string | null
   base_url: string
   model: string
   temperature: number | null
