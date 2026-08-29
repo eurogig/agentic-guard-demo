@@ -11,6 +11,10 @@ reference the flaw in the old app they fix (no auth, a public endpoint that
 leaked API keys, path traversal on upload, SSRF-able tool registration, a
 hand-rolled MCP transport, etc.).
 
+**New to the project or demoing this to someone?** See
+[AGENTIC.md](AGENTIC.md) for the architecture, the agent loop's anatomy
+(with diagrams), and how to narrate a live demo.
+
 ## Status
 
 All six build phases are done: auth/DB, chat + LLM abstraction, guardrail
@@ -137,5 +141,14 @@ alembic upgrade head
   security review of the import path.
 - **RBAC / multi-admin roles** — single admin role only, by design (see the
   original project scope: demo-grade, not enterprise).
-- Deployment packaging (Docker Compose, a single start script) — not yet
-  built; see the project conversation for current thinking.
+
+## Deployment
+
+- **Docker Compose** — `docker-compose.yml` at the repo root; run
+  `thv serve --host 0.0.0.0 --port 8080` on the host first (see the file's
+  header comment for why ToolHive itself must run natively, not
+  containerized), then `docker compose up --build`.
+- **Kubernetes** — `helm/agentic-guard-demo/`; requires the ToolHive
+  Operator already installed in-cluster for `toolhive.mode=k8s` (the
+  default). See `helm/agentic-guard-demo/templates/NOTES.txt` (printed
+  after `helm install`) for the first-admin-user bootstrap steps.
