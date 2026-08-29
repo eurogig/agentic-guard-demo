@@ -1,4 +1,4 @@
-import { Trash2 } from 'lucide-react'
+import { Pencil, Trash2, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api } from '../../services/api'
 import type { DemoPrompt, LlmProviderConfig } from '../../types'
@@ -7,6 +7,11 @@ const NO_PREFERENCE = ''
 
 export default function PromptsTab() {
   const [prompts, setPrompts] = useState<DemoPrompt[]>([])
+  const [editingId, setEditingId] = useState<number | null>(null)
+  // Fields this form doesn't expose (category/tags) -- preserved from the
+  // original row when editing so saving doesn't silently wipe them, since
+  // the backend's update route replaces the whole row, not a partial patch.
+  const [editingOriginal, setEditingOriginal] = useState<DemoPrompt | null>(null)
   const [title, setTitle] = useState('')
   const [content, setContent] = useState('')
   const [isMalicious, setIsMalicious] = useState(false)
@@ -31,20 +36,43 @@ export default function PromptsTab() {
     api.getLlmModelOptionsForConfig(Number(preferredProviderId)).then((r) => setPreferredModelOptions(r.models))
   }, [preferredProviderId])
 
-  async function create() {
-    if (!title.trim() || !content.trim()) return
-    await api.createPrompt({
-      title,
-      content,
-      is_malicious: isMalicious,
-      preferred_llm_provider_id: preferredProviderId ? Number(preferredProviderId) : null,
-      preferred_model: preferredModel || null,
-    })
+  function resetForm() {
+    setEditingId(null)
+    setEditingOriginal(null)
     setTitle('')
     setContent('')
     setIsMalicious(false)
     setPreferredProviderId(NO_PREFERENCE)
     setPreferredModel('')
+  }
+
+  function startEdit(p: DemoPrompt) {
+    setEditingId(p.id)
+    setEditingOriginal(p)
+    setTitle(p.title)
+    setContent(p.content)
+    setIsMalicious(p.is_malicious)
+    setPreferredProviderId(p.preferred_llm_provider_id ? String(p.preferred_llm_provider_id) : NO_PREFERENCE)
+    setPreferredModel(p.preferred_model || '')
+  }
+
+  async function save() {
+    if (!title.trim() || !content.trim()) return
+    const payload = {
+      title,
+      content,
+      category: editingOriginal?.category ?? '',
+      tags: editingOriginal?.tags ?? [],
+      is_malicious: isMalicious,
+      preferred_llm_provider_id: preferredProviderId ? Number(preferredProviderId) : null,
+      preferred_model: preferredModel || null,
+    }
+    if (editingId) {
+      await api.updatePrompt(editingId, payload)
+    } else {
+      await api.createPrompt(payload)
+    }
+    resetForm()
     refresh()
   }
 
@@ -52,7 +80,7 @@ export default function PromptsTab() {
     <div className="max-w-2xl space-y-6">
       <h2 className="text-lg font-semibold">Demo Prompt Library</h2>
 
-      <div className="space-y-2 rounded-md border border-slate-200 p-4">
+      <div className={`space-y-2 rounded-md border p-4 ${editingId ? 'border-primary' : 'border-slate-200'}`}>
         <input
           value={title}
           onChange={(e) => setTitle(e.target.value)}
@@ -109,16 +137,26 @@ export default function PromptsTab() {
           </label>
         )}
 
-        <button onClick={create} className="btn-primary rounded-md px-4 py-2 text-sm text-white">
-          Add prompt
-        </button>
+        <div className="flex items-center gap-2">
+          <button onClick={save} className="btn-primary rounded-md px-4 py-2 text-sm text-white">
+            {editingId ? 'Save changes' : 'Add prompt'}
+          </button>
+          {editingId && (
+            <button onClick={resetForm} className="rounded-md border border-slate-300 px-4 py-2 text-sm text-slate-600">
+              Cancel
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="space-y-2">
         {prompts.map((p) => {
           const preferredConfig = llmConfigs.find((c) => c.id === p.preferred_llm_provider_id)
           return (
-          <div key={p.id} className="flex items-start justify-between rounded-md border border-slate-200 p-3 text-sm">
+          <div
+            key={p.id}
+            className={`flex items-start justify-between rounded-md border p-3 text-sm ${editingId === p.id ? 'border-primary bg-slate-50' : 'border-slate-200'}`}
+          >
             <div>
               <div className="font-medium">
                 {p.is_malicious && '⚠️ '}
@@ -132,13 +170,27 @@ export default function PromptsTab() {
                 </div>
               )}
             </div>
-            <button
-              onClick={() => api.deletePrompt(p.id).then(refresh)}
-              className="text-slate-400 hover:text-red-600"
-              aria-label="Delete"
-            >
-              <Trash2 size={15} />
-            </button>
+            <div className="flex items-center gap-2">
+              {editingId === p.id ? (
+                <button onClick={resetForm} className="text-slate-400 hover:text-slate-700" aria-label="Cancel edit">
+                  <X size={15} />
+                </button>
+              ) : (
+                <button onClick={() => startEdit(p)} className="text-slate-400 hover:text-slate-700" aria-label="Edit">
+                  <Pencil size={15} />
+                </button>
+              )}
+              <button
+                onClick={() => {
+                  if (editingId === p.id) resetForm()
+                  api.deletePrompt(p.id).then(refresh)
+                }}
+                className="text-slate-400 hover:text-red-600"
+                aria-label="Delete"
+              >
+                <Trash2 size={15} />
+              </button>
+            </div>
           </div>
           )
         })}

@@ -109,6 +109,8 @@ export const api = {
   listPrompts: () => request<DemoPrompt[]>('/admin/prompts'),
   createPrompt: (payload: Partial<DemoPrompt>) =>
     request<DemoPrompt>('/admin/prompts', { method: 'POST', body: JSON.stringify(payload) }),
+  updatePrompt: (id: number, payload: Partial<DemoPrompt>) =>
+    request<DemoPrompt>(`/admin/prompts/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
   deletePrompt: (id: number) => request<{ ok: boolean }>(`/admin/prompts/${id}`, { method: 'DELETE' }),
 }
 
