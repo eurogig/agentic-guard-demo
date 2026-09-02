@@ -2,6 +2,7 @@ import { LogOut } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import ErrorBoundary from '../components/ErrorBoundary'
+import AgentBehaviorTab from '../components/admin/AgentBehaviorTab'
 import BrandingTab from '../components/admin/BrandingTab'
 import ChangePasswordForm from '../components/admin/ChangePasswordForm'
 import LlmTab from '../components/admin/LlmTab'
@@ -9,15 +10,18 @@ import PromptsTab from '../components/admin/PromptsTab'
 import RagTab from '../components/admin/RagTab'
 import SecurityTab from '../components/admin/SecurityTab'
 import ToolsTab from '../components/admin/ToolsTab'
+import TransferTab from '../components/admin/TransferTab'
 import { api } from '../services/api'
 
 const TABS = [
   { key: 'branding', label: 'Branding', component: BrandingTab },
+  { key: 'agent-behavior', label: 'Agent Behavior', component: AgentBehaviorTab },
   { key: 'llm', label: 'LLM', component: LlmTab },
   { key: 'rag', label: 'RAG', component: RagTab },
   { key: 'tools', label: 'Tools', component: ToolsTab },
   { key: 'security', label: 'Security', component: SecurityTab },
   { key: 'prompts', label: 'Prompts', component: PromptsTab },
+  { key: 'transfer', label: 'Import / Export', component: TransferTab },
 ] as const
 
 export default function AdminConsole() {
