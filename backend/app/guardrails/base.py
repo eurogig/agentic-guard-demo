@@ -8,8 +8,10 @@ from typing import Any
 
 class CheckPoint(str, Enum):
     INPUT = "input"
-    OUTPUT = "output"
+    TOOL_CALL = "tool_call"  # a proposed tool call, screened BEFORE it executes
     TOOL_RESULT = "tool_result"
+    TOOL_DEFINITION = "tool_definition"  # a tool's name/description, screened at registration/discovery time
+    OUTPUT = "output"
     RAG_INGESTION = "rag_ingestion"
 
 
@@ -41,6 +43,11 @@ class GuardrailProvider(ABC):
         isolation. Providers that don't use this should ignore it.
       - "tools": list[app.llm.base.ToolSpec] — tool definitions available in
         this turn, for providers that factor tool schemas into detection.
+      - "tool_calls": list[app.llm.base.ToolCall] — the tool call(s) the
+        model just proposed, for CheckPoint.TOOL_CALL only (populated
+        before those calls ever execute). A context-aware provider builds
+        the real assistant-message-with-tool_calls shape from this rather
+        than treating the proposed call as plain text.
     """
 
     @property

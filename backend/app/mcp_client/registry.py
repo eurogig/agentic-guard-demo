@@ -18,6 +18,8 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 from app.db.models.tools import ToolCapability, ToolServer
+from app.guardrails.base import CheckPoint
+from app.guardrails.service import run as guardrail_run
 from app.llm.base import ToolCall, ToolSpec
 from app.mcp_client.client import McpConnection
 from app.mcp_runtime.base import RuntimeEndpoint, ServerSpec
@@ -68,21 +70,39 @@ async def ensure_launched(db: Session, server: ToolServer) -> RuntimeEndpoint:
 
 async def discover_capabilities(db: Session, server: ToolServer) -> list[ToolCapability]:
     """(Re-)runs `tools/list` against `server` and replaces its cached
-    ToolCapability rows with the fresh result."""
+    ToolCapability rows with the fresh result.
+
+    GUARD_TOOL_DEFINITION — each discovered tool's name/description is
+    screened before it's ever trusted as an available capability. A
+    malicious/compromised MCP server can otherwise poison a model's
+    understanding of its own tools via the description text alone (a
+    documented MCP "tool poisoning" attack class) with no chat ever having
+    happened yet -- mirrors rag/ingest.py's "a blocked chunk never gets
+    embedded" pattern: a blocked tool definition never becomes a usable
+    ToolCapability, so the model never sees it as available at all."""
     endpoint = await ensure_launched(db, server)
     async with McpConnection(endpoint.url, endpoint.transport) as conn:
         discovered = await conn.list_tools()
 
     db.query(ToolCapability).filter_by(tool_server_id=server.id).delete()
-    rows = [
-        ToolCapability(
-            tool_server_id=server.id,
-            tool_name=t.name,
-            description=t.description,
-            input_schema_json=t.input_schema,
+    rows = []
+    for t in discovered:
+        guard = await guardrail_run(
+            CheckPoint.TOOL_DEFINITION,
+            f"Tool name: {t.name}\nDescription: {t.description}",
+            {"tool_server_name": server.name},
+            db,
         )
-        for t in discovered
-    ]
+        if guard.action == "blocked":
+            continue
+        rows.append(
+            ToolCapability(
+                tool_server_id=server.id,
+                tool_name=t.name,
+                description=t.description,
+                input_schema_json=t.input_schema,
+            )
+        )
     db.add_all(rows)
     db.commit()
     return rows

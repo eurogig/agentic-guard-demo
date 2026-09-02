@@ -33,7 +33,7 @@ import httpx
 
 from app.guardrails.base import CheckPoint, GuardrailProvider, GuardrailResult
 from app.llm._openai_wire import to_openai_messages, to_openai_tools
-from app.llm.base import LLMMessage, ToolSpec
+from app.llm.base import LLMMessage, ToolCall, ToolSpec
 
 _LAKERA_URL = "https://api.lakera.ai/v2/guard"
 
@@ -49,18 +49,30 @@ class LakeraProvider(GuardrailProvider):
 
     _TRAILING_ROLE = {
         CheckPoint.INPUT: "user",
+        CheckPoint.TOOL_CALL: "assistant",
         CheckPoint.OUTPUT: "assistant",
         CheckPoint.TOOL_RESULT: "tool",
+        CheckPoint.TOOL_DEFINITION: "user",
         CheckPoint.RAG_INGESTION: "user",
     }
 
     async def check(self, checkpoint: CheckPoint, content: str, context: dict[str, Any]) -> GuardrailResult:
         messages: Optional[list[LLMMessage]] = context.get("messages")
         tools: Optional[list[ToolSpec]] = context.get("tools")
+        proposed_tool_calls: Optional[list[ToolCall]] = context.get("tool_calls")
 
-        trailing_message: dict[str, Any] = {"role": self._TRAILING_ROLE[checkpoint], "content": content}
-        if checkpoint == CheckPoint.TOOL_RESULT and context.get("tool_call_id"):
-            trailing_message["tool_call_id"] = context["tool_call_id"]
+        if checkpoint == CheckPoint.TOOL_CALL and proposed_tool_calls:
+            # The proposed call(s) must reach Lakera as a real tool_calls
+            # array on the assistant message (per their Guard API), not as
+            # plain text -- reuse the existing OpenAI-wire renderer rather
+            # than hand-rolling that shape a second time.
+            trailing_message: dict[str, Any] = to_openai_messages(
+                [LLMMessage(role="assistant", content=content or None, tool_calls=proposed_tool_calls)]
+            )[0]
+        else:
+            trailing_message = {"role": self._TRAILING_ROLE[checkpoint], "content": content}
+            if checkpoint == CheckPoint.TOOL_RESULT and context.get("tool_call_id"):
+                trailing_message["tool_call_id"] = context["tool_call_id"]
 
         payload_messages = (to_openai_messages(messages) if messages else []) + [trailing_message]
         payload: dict[str, Any] = {"messages": payload_messages, "breakdown": True}

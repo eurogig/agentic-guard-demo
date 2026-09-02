@@ -3,8 +3,8 @@ from __future__ import annotations
 from sqlalchemy.orm import Session
 
 from app.db.models.app_config import Credential
-from app.db.models.guardrail import GuardrailConfig
-from app.guardrails.base import GuardrailProvider
+from app.db.models.guardrail import DEFAULT_CHECKPOINTS, GuardrailConfig
+from app.guardrails.base import GuardrailProvider, Mode
 from app.guardrails.noop_provider import NoopProvider
 
 
@@ -13,6 +13,26 @@ def get_guardrail_config(db: Session) -> GuardrailConfig:
     if cfg is None:
         cfg = GuardrailConfig(id=1)
         db.add(cfg)
+        db.flush()
+        return cfg
+
+    # Self-healing backfill for an install that predates a checkpoint added
+    # later (e.g. tool_call/tool_definition) -- its enabled_checkpoints/
+    # mode_per_checkpoint JSON was written once at row creation and never
+    # retroactively updated, so without this a new checkpoint would silently
+    # never fire on an existing install (guardrail_service.run() short-
+    # circuits on `checkpoint.value not in enabled_checkpoints`). New keys
+    # default to "monitor", never "block" -- never silently enforce
+    # something an admin never configured.
+    changed = False
+    for cp in DEFAULT_CHECKPOINTS:
+        if cp not in cfg.enabled_checkpoints:
+            cfg.enabled_checkpoints = [*cfg.enabled_checkpoints, cp]
+            changed = True
+        if cp not in cfg.mode_per_checkpoint:
+            cfg.mode_per_checkpoint = {**cfg.mode_per_checkpoint, cp: Mode.MONITOR.value}
+            changed = True
+    if changed:
         db.flush()
     return cfg
 

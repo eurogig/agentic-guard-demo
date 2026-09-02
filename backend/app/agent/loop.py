@@ -4,7 +4,8 @@ round trip.
 
 State machine:
     LOAD_HISTORY -> GUARD_INPUT -> THINK -> (tool_calls present?)
-        yes: EXECUTE_TOOLS (each: GUARD_TOOL_RESULT) -> THINK   (loop)
+        yes: GUARD_TOOL_CALL -> (blocked? withhold all, back to THINK)
+             -> EXECUTE_TOOLS (each: GUARD_TOOL_RESULT) -> THINK   (loop)
         no:  GUARD_OUTPUT -> PERSIST -> return
 
 Safety limits (`agent_max_iterations`, `agent_timeout_seconds` on
@@ -34,6 +35,7 @@ chat — the loop shape doesn't change when tools are added later.
 
 from __future__ import annotations
 
+import json
 import time
 from typing import Awaitable, Callable, Optional
 
@@ -48,6 +50,7 @@ from app.llm.base import LLMMessage, LLMProvider, ToolCall, ToolSpec
 
 BLOCKED_MESSAGE = "I can't help with that request — it was flagged by our content safety checks."
 SANITIZED_TOOL_RESULT = "[Tool result withheld: flagged by content safety checks before being shown to the model.]"
+BLOCKED_TOOL_CALL_MESSAGE = "[Tool call withheld: flagged as off-task/dangerous by content safety checks before execution.]"
 
 ToolExecutor = Callable[[ToolCall], Awaitable[tuple[str, bool]]]  # returns (result_text, is_error)
 
@@ -130,9 +133,46 @@ async def run_agent(
             candidate_final_text = response.content or ""
             break
 
+        # GUARD_TOOL_CALL — screens the proposed call(s) as ONE unit (matching
+        # how they'd really appear on a single assistant message) against
+        # everything BEFORE this turn. `history` here doesn't yet include
+        # this assistant/tool_calls message, satisfying the invariant.
+        call_summary = "; ".join(f"{c.name}({json.dumps(c.arguments)})" for c in response.tool_calls)
+        tool_call_guard = await guardrail_run(
+            CheckPoint.TOOL_CALL,
+            call_summary,
+            {**base_ctx, "messages": list(history), "tool_calls": response.tool_calls},
+            db,
+        )
+        guardrail_events.append(tool_call_guard)
+
         history.append(LLMMessage(role="assistant", content=response.content, tool_calls=response.tool_calls))
         persist_message(db, sid, "assistant", response.content, tool_calls=response.tool_calls)
         db.commit()
+
+        if tool_call_guard.action == "blocked":
+            # Withhold + continue, not a hard stop like GUARD_INPUT: the
+            # user's message was never the problem, the model's proposed
+            # action was — so none of it executes, but the model still gets
+            # a chance to answer normally on the next THINK.
+            for call in response.tool_calls:
+                history.append(
+                    LLMMessage(
+                        role="tool", content=BLOCKED_TOOL_CALL_MESSAGE, tool_call_id=call.id, tool_name=call.name
+                    )
+                )
+                persist_message(db, sid, "tool", BLOCKED_TOOL_CALL_MESSAGE, tool_call_id=call.id, tool_name=call.name)
+                traces.append(
+                    ToolTrace(
+                        tool_name=call.name,
+                        arguments=call.arguments,
+                        result_text=BLOCKED_TOOL_CALL_MESSAGE,
+                        status="blocked",
+                        guardrail_result=tool_call_guard,
+                    )
+                )
+            db.commit()
+            continue
 
         for call in response.tool_calls:
             # `history` here already excludes this call's own result (it

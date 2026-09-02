@@ -5,10 +5,10 @@
  * Previously the overlay used its own invented phrasing ("Your message",
  * "Assistant response") that didn't match the checkpoint terms used
  * anywhere else in the app — this keeps both screens using the same
- * vocabulary as the backend's CheckPoint enum (input/output/tool_result/
- * rag_ingestion).
+ * vocabulary as the backend's CheckPoint enum (input/tool_call/tool_result/
+ * output/rag_ingestion/tool_definition).
  */
-export const CHECKPOINTS = ['input', 'output', 'tool_result', 'rag_ingestion'] as const
+export const CHECKPOINTS = ['input', 'tool_call', 'tool_result', 'output', 'rag_ingestion', 'tool_definition'] as const
 
 export function formatCheckpoint(checkpoint: string): string {
   return checkpoint
