@@ -56,4 +56,3 @@ class BrandingUpdate(BaseModel):
     theme: str | None = None
     cta_text: str | None = None
     features: list[FeatureItem] | None = None
-    system_prompt: str | None = None

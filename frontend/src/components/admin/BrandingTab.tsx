@@ -4,7 +4,7 @@ import type { Branding, FeatureItem } from '../../types'
 
 const THEMES = ['blue', 'emerald', 'purple', 'amber']
 
-type FormState = Partial<Branding & { system_prompt: string }>
+type FormState = Partial<Branding>
 
 export default function BrandingTab() {
   const [form, setForm] = useState<FormState>({})
@@ -85,8 +85,6 @@ export default function BrandingTab() {
           </div>
         ))}
       </div>
-
-      <Field label="System prompt" value={form.system_prompt} onChange={(v) => set('system_prompt', v)} textarea />
 
       <div>
         <button onClick={save} className="btn-primary rounded-md px-4 py-2 text-sm text-white">
