@@ -85,7 +85,7 @@ stateDiagram-v2
 
 Narrating this live: **"the model can loop"** — THINK → EXECUTE_TOOLS →
 THINK again, as many times as it needs (bounded by `agent_max_iterations`
-and `agent_timeout_seconds`, both tunable in the Security tab, so a demo
+and `agent_timeout_seconds`, both tunable in the Agent Behavior tab, so a demo
 can show an elaborate multi-tool chain without it running forever). This
 is the thing the old demo *didn't* have — its chat path was one
 non-iterating round trip.
@@ -98,6 +98,11 @@ non-iterating round trip.
 | `TOOL_RESULT` | Each tool call's result | Before it's appended to context and shown back to the model |
 | `OUTPUT` | The model's final answer | Before it reaches the user |
 | `RAG_INGESTION` | An uploaded document | At upload time, before it's chunked/embedded into the knowledge base |
+
+Note what's *not* in this table: retrieved RAG content itself is never
+screened by any checkpoint, and by default is retrieved on every turn
+regardless of relevance — a deliberate default, with an opt-in mitigation.
+See [RAG_DESIGN.md](RAG_DESIGN.md) for the full writeup.
 
 `TOOL_RESULT` is the one worth pointing out explicitly in a demo — it's
 the defense against **indirect prompt injection**: a tool (e.g. a

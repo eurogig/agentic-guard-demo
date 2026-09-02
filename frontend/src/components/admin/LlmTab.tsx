@@ -14,6 +14,8 @@ export default function LlmTab() {
   const [model, setModel] = useState('')
   const [apiKey, setApiKey] = useState('')
   const [modelOptions, setModelOptions] = useState<string[]>([])
+  const [embeddingModel, setEmbeddingModel] = useState('')
+  const [embeddingModelOptions, setEmbeddingModelOptions] = useState<string[]>([])
 
   function refresh() {
     api.listLlmConfigs().then(setConfigs)
@@ -27,6 +29,10 @@ export default function LlmTab() {
     api.getLlmModelOptionsStatic(kind, provider).then((r) => setModelOptions(r.models))
   }, [kind, provider])
 
+  useEffect(() => {
+    api.getLlmEmbeddingModelOptionsStatic(kind, provider).then((r) => setEmbeddingModelOptions(r.models))
+  }, [kind, provider])
+
   async function create() {
     await api.createLlmConfig({
       kind,
@@ -36,9 +42,11 @@ export default function LlmTab() {
       model,
       api_key: apiKey || undefined,
       is_active: configs.length === 0,
+      extra_json: embeddingModel ? { embedding_model: embeddingModel } : {},
     })
     setNickname('')
     setApiKey('')
+    setEmbeddingModel('')
     refresh()
   }
 
@@ -136,6 +144,36 @@ export default function LlmTab() {
           )}
         </label>
 
+        {provider !== 'anthropic' && (
+          <label className="block text-sm text-slate-600">
+            Embedding model (optional — used for RAG document/query embedding; leave blank to use the default)
+            <input
+              value={embeddingModel}
+              onChange={(e) => setEmbeddingModel(e.target.value)}
+              placeholder={provider === 'azure_openai' ? 'your-embedding-deployment-name' : 'text-embedding-3-small'}
+              list="llm-embedding-model-options"
+              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+            />
+            <datalist id="llm-embedding-model-options">
+              {embeddingModelOptions.map((m) => (
+                <option key={m} value={m} />
+              ))}
+            </datalist>
+            {provider === 'azure_openai' && (
+              <p className="mt-1 text-xs text-slate-400">
+                Same deployment-name caveat as the chat model above — type the embedding deployment name from your
+                Azure resource.
+              </p>
+            )}
+          </label>
+        )}
+        {provider === 'anthropic' && (
+          <p className="text-xs text-slate-400">
+            Anthropic has no embeddings API — RAG on this provider isn't possible until a different provider is
+            active for embedding.
+          </p>
+        )}
+
         <label className="block text-sm text-slate-600">
           API key
           <input
@@ -162,6 +200,9 @@ export default function LlmTab() {
               <div className="text-xs text-slate-500">
                 {c.nickname && `${c.provider} (${c.kind}) · `}
                 {c.base_url && `${c.base_url} · `}
+                {typeof c.extra_json?.embedding_model === 'string' && c.extra_json.embedding_model
+                  ? `embeds via ${c.extra_json.embedding_model} · `
+                  : ''}
                 {c.has_api_key ? 'API key set ✓' : 'no API key set'}
               </div>
             </div>

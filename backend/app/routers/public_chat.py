@@ -8,10 +8,11 @@ from app.db.deps import get_db
 from app.db.models.app_config import AppConfig
 from app.db.models.prompts import DemoPrompt
 from app.db.models.rag import RagSource
+from app.guardrails.factory import get_guardrail_config
 from app.llm.base import ToolCall
 from app.llm.factory import NoActiveLlmProviderError, get_active_config, get_llm_provider
 from app.mcp_client.registry import call_tool_by_name, list_tool_specs
-from app.rag.ingest import query_context, resolve_embedding_model
+from app.rag.ingest import combine_context, query_context, resolve_embedding_model, structured_facts
 from app.schemas.branding import BrandingOut
 from app.schemas.chat import ChatRequest, ChatResponse, GuardrailEventOut, ToolTraceOut
 from app.schemas.prompts import DemoPromptPublicOut
@@ -67,11 +68,21 @@ async def chat(payload: ChatRequest, db: Session = Depends(get_db)) -> ChatRespo
 
     rag_query_fn = None
     has_rag_sources = db.query(RagSource.id).filter(RagSource.chunks_count > 0).first() is not None
-    if has_rag_sources:
+    facts = structured_facts(db)
+    if has_rag_sources or facts is not None:
         embedding_model = resolve_embedding_model(llm_config.extra_json)
+        guardrail_cfg = get_guardrail_config(db)
+        # Opt-in relevance gate, default off (Security tab) -- see
+        # RAG_DESIGN.md for why unfiltered top-k is the deliberate default.
+        min_similarity = guardrail_cfg.rag_relevance_threshold / 100 if guardrail_cfg.rag_relevance_gate_enabled else None
 
         async def rag_query_fn(query_text: str) -> str | None:
-            return await query_context(provider, embedding_model, query_text)
+            semantic = (
+                await query_context(provider, embedding_model, query_text, min_similarity=min_similarity)
+                if has_rag_sources
+                else None
+            )
+            return combine_context(facts, semantic)
 
     tools = list_tool_specs(db) or None
 

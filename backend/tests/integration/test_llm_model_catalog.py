@@ -61,3 +61,34 @@ def test_per_config_models_for_gateway_falls_back_when_fetch_fails(admin_client)
 def test_per_config_models_for_unknown_id_is_404(admin_client):
     resp = admin_client.get("/api/admin/config/llm/999999/models")
     assert resp.status_code == 404
+
+
+def test_embedding_static_catalog_for_openai(admin_client):
+    resp = admin_client.get("/api/admin/config/llm/embedding-models?kind=direct&provider=openai")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["source"] == "static"
+    assert "text-embedding-3-small" in body["models"]
+
+
+def test_embedding_catalog_empty_for_anthropic():
+    # Anthropic has no embeddings API at all -- confirmed no catalog entry,
+    # matching how the frontend hides the embedding-model field entirely
+    # for this provider rather than offering a choice that would fail.
+    from app.llm.embedding_model_catalog import STATIC_EMBEDDING_MODEL_CATALOG
+
+    assert "anthropic" not in STATIC_EMBEDDING_MODEL_CATALOG
+
+
+def test_embedding_catalog_for_azure_openai(admin_client):
+    resp = admin_client.get("/api/admin/config/llm/embedding-models?kind=direct&provider=azure_openai")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["source"] == "static"
+    assert "text-embedding-3-small" in body["models"]
+
+
+def test_embedding_catalog_gateway_kind_returns_fallback(admin_client):
+    resp = admin_client.get("/api/admin/config/llm/embedding-models?kind=gateway&provider=litellm")
+    assert resp.status_code == 200
+    assert resp.json()["source"] == "fallback"

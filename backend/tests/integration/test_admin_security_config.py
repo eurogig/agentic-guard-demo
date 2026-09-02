@@ -25,8 +25,46 @@ def test_security_config_has_usable_defaults_on_a_fresh_install(admin_client):
     for checkpoint in data["enabled_checkpoints"]:
         assert checkpoint in data["mode_per_checkpoint"]
 
+    # RAG relevance gate: off by default -- this demo's default is
+    # unfiltered top-k retrieval on purpose (see RAG_DESIGN.md), the gate
+    # is an opt-in an SE turns on to show the mitigated contrast.
+    assert data["rag_relevance_gate_enabled"] is False
+    assert data["rag_relevance_threshold"] == 25
+
+    # Lakera project ID isn't a secret (unlike the API key) -- it must come
+    # back as a usable default (empty string, not missing/null) so the
+    # frontend can seed its input from it.
+    assert data["lakera_project_id"] == ""
+
 
 def test_security_config_persists_across_requests(admin_client):
     first = admin_client.get("/api/admin/config/security").json()
     second = admin_client.get("/api/admin/config/security").json()
     assert first == second
+
+
+def test_rag_relevance_gate_round_trips_through_put_and_get(admin_client):
+    resp = admin_client.put(
+        "/api/admin/config/security",
+        json={"rag_relevance_gate_enabled": True, "rag_relevance_threshold": 60},
+    )
+    assert resp.status_code == 200
+
+    data = admin_client.get("/api/admin/config/security").json()
+    assert data["rag_relevance_gate_enabled"] is True
+    assert data["rag_relevance_threshold"] == 60
+
+
+def test_lakera_project_id_round_trips_through_put_and_get(admin_client):
+    """Regression test: the project ID (unlike the API key) isn't a secret
+    and must be readable back after saving -- it was previously write-only,
+    so it appeared to vanish every time the admin left and returned to the
+    Security tab."""
+    resp = admin_client.put(
+        "/api/admin/config/security",
+        json={"provider": "lakera", "lakera_project_id": "proj-abc123"},
+    )
+    assert resp.status_code == 200
+
+    data = admin_client.get("/api/admin/config/security").json()
+    assert data["lakera_project_id"] == "proj-abc123"

@@ -10,8 +10,10 @@ from app.db.models.app_config import AppConfig, Credential
 from app.db.models.auth import AdminUser
 from app.db.models.llm import LlmProviderConfig
 from app.guardrails.factory import get_guardrail_config
+from app.llm.embedding_model_catalog import STATIC_EMBEDDING_MODEL_CATALOG
 from app.llm.factory import get_llm_provider
 from app.llm.model_catalog import GATEWAY_FALLBACK_MODELS, STATIC_MODEL_CATALOG
+from app.schemas.agent_behavior import AgentBehaviorOut, AgentBehaviorUpdate
 from app.schemas.branding import BrandingOut, BrandingUpdate
 from app.schemas.llm import LlmProviderConfigCreate, LlmProviderConfigOut, LlmProviderConfigUpdate
 from app.security.auth import get_current_admin
@@ -48,6 +50,35 @@ def update_branding(
         cfg.features_json = features
     db.commit()
     return BrandingOut.from_config(cfg)
+
+
+# ---- Agent behavior tab ----
+
+
+@router.get("/agent-behavior", response_model=AgentBehaviorOut)
+def get_agent_behavior(db: Session = Depends(get_db), _: AdminUser = Depends(get_current_admin)) -> AgentBehaviorOut:
+    cfg = AppConfig.get_singleton(db)
+    db.commit()
+    return AgentBehaviorOut(
+        system_prompt=cfg.system_prompt,
+        agent_max_iterations=cfg.agent_max_iterations,
+        agent_timeout_seconds=cfg.agent_timeout_seconds,
+    )
+
+
+@router.put("/agent-behavior", response_model=AgentBehaviorOut)
+def update_agent_behavior(
+    payload: AgentBehaviorUpdate, db: Session = Depends(get_db), _: AdminUser = Depends(get_current_admin)
+) -> AgentBehaviorOut:
+    cfg = AppConfig.get_singleton(db)
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(cfg, field, value)
+    db.commit()
+    return AgentBehaviorOut(
+        system_prompt=cfg.system_prompt,
+        agent_max_iterations=cfg.agent_max_iterations,
+        agent_timeout_seconds=cfg.agent_timeout_seconds,
+    )
 
 
 # ---- LLM tab ----
@@ -135,6 +166,22 @@ def get_llm_model_options_static(kind: str, provider: str, _: AdminUser = Depend
     return _static_model_options(kind, provider)
 
 
+@router.get("/llm/embedding-models")
+def get_llm_embedding_model_options_static(kind: str, provider: str, _: AdminUser = Depends(get_current_admin)):
+    """Same shape/rationale as get_llm_model_options_static, for the
+    embedding-model field. Anthropic has no entry in the catalog at all
+    (LLMProvider.embed() isn't implemented for it) -- the frontend hides
+    the field entirely for that provider rather than offering a choice
+    that would just fail at ingestion time."""
+    if kind == "direct":
+        return {"models": STATIC_EMBEDDING_MODEL_CATALOG.get(provider, []), "source": "static"}
+    # Gateway kind: reuse the per-config live /v1/models fetch (same
+    # endpoint already serves this) rather than duplicating that logic —
+    # a gateway's model list isn't meaningfully split into "chat" vs
+    # "embedding" subsets before a row exists to fetch it from.
+    return {"models": GATEWAY_FALLBACK_MODELS, "source": "fallback"}
+
+
 @router.get("/llm/{config_id}/models")
 async def get_llm_model_options_for_config(
     config_id: int, db: Session = Depends(get_db), _: AdminUser = Depends(get_current_admin)
@@ -192,7 +239,12 @@ def get_security_config(db: Session = Depends(get_db), _: AdminUser = Depends(ge
         "enabled_checkpoints": cfg.enabled_checkpoints,
         "mode_per_checkpoint": cfg.mode_per_checkpoint,
         "has_lakera_key": Credential.exists_for(db, "guardrail:lakera", "api_key"),
+        # Not a secret (stored with is_secret=False) -- unlike the API key,
+        # safe to return as plain text so the admin UI can show what's set.
+        "lakera_project_id": Credential.get_value(db, "guardrail:lakera", "project_id") or "",
         "session_idle_timeout_minutes": app_config.session_idle_timeout_minutes,
+        "rag_relevance_gate_enabled": cfg.rag_relevance_gate_enabled,
+        "rag_relevance_threshold": cfg.rag_relevance_threshold,
     }
 
 
@@ -216,5 +268,9 @@ def update_security_config(
     if "session_idle_timeout_minutes" in payload:
         app_config = AppConfig.get_singleton(db)
         app_config.session_idle_timeout_minutes = int(payload["session_idle_timeout_minutes"])
+    if "rag_relevance_gate_enabled" in payload:
+        cfg.rag_relevance_gate_enabled = bool(payload["rag_relevance_gate_enabled"])
+    if "rag_relevance_threshold" in payload:
+        cfg.rag_relevance_threshold = int(payload["rag_relevance_threshold"])
     db.commit()
     return {"ok": True}

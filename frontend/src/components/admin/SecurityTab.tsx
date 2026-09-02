@@ -10,7 +10,10 @@ export default function SecurityTab() {
   const [saved, setSaved] = useState(false)
 
   function refresh() {
-    api.getSecurityConfig().then(setCfg)
+    api.getSecurityConfig().then((data) => {
+      setCfg(data)
+      setLakeraProjectId(data.lakera_project_id)
+    })
   }
   useEffect(refresh, [])
 
@@ -31,6 +34,16 @@ export default function SecurityTab() {
     setSaved(false)
   }
 
+  function setRagRelevanceGateEnabled(enabled: boolean) {
+    setCfg((c) => (c ? { ...c, rag_relevance_gate_enabled: enabled } : c))
+    setSaved(false)
+  }
+
+  function setRagRelevanceThreshold(threshold: number) {
+    setCfg((c) => (c ? { ...c, rag_relevance_threshold: threshold } : c))
+    setSaved(false)
+  }
+
   async function save() {
     if (!cfg) return
     await api.updateSecurityConfig({
@@ -40,6 +53,8 @@ export default function SecurityTab() {
       lakera_api_key: lakeraKey || undefined,
       lakera_project_id: lakeraProjectId || undefined,
       session_idle_timeout_minutes: cfg.session_idle_timeout_minutes,
+      rag_relevance_gate_enabled: cfg.rag_relevance_gate_enabled,
+      rag_relevance_threshold: cfg.rag_relevance_threshold,
     })
     setLakeraKey('')
     setSaved(true)
@@ -133,6 +148,49 @@ export default function SecurityTab() {
           onChange={(e) => setIdleTimeout(Number(e.target.value))}
           className="w-32 rounded-md border border-slate-300 px-3 py-2 text-sm"
         />
+      </div>
+
+      <div>
+        <label className="mb-1 block text-sm font-medium text-slate-600">RAG relevance gate</label>
+        <p className="mb-2 text-xs text-slate-400">
+          Off by default: retrieved RAG content is always shown to the model regardless of how
+          relevant it is to the question — a deliberate demo default (see RAG_DESIGN.md). Turning
+          this on drops retrieved content below the similarity threshold instead of passing it
+          through, so an unrelated question can no longer drag in irrelevant or PII-bearing rows.
+        </p>
+        <div className="flex items-center gap-3">
+          <div className="flex gap-2">
+            {[
+              { label: 'Off', value: false },
+              { label: 'On', value: true },
+            ].map((opt) => (
+              <button
+                key={opt.label}
+                onClick={() => setRagRelevanceGateEnabled(opt.value)}
+                className={`rounded-md border px-3 py-1.5 text-sm ${
+                  cfg.rag_relevance_gate_enabled === opt.value
+                    ? 'border-primary bg-slate-100 font-medium'
+                    : 'border-slate-200'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          <label className="flex items-center gap-2 text-sm text-slate-600">
+            Min. relevance
+            <input
+              type="number"
+              min={0}
+              max={100}
+              disabled={!cfg.rag_relevance_gate_enabled}
+              value={cfg.rag_relevance_threshold}
+              onChange={(e) => setRagRelevanceThreshold(Number(e.target.value))}
+              className="w-20 rounded-md border border-slate-300 px-2 py-1 text-sm disabled:opacity-50"
+            />
+            %
+          </label>
+        </div>
       </div>
 
       <button onClick={save} className="btn-primary rounded-md px-4 py-2 text-sm text-white">

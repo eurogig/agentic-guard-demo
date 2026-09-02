@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
@@ -7,9 +9,15 @@ from app.db.deps import get_db
 from app.db.models.app_config import AppConfig
 from app.db.models.rag import RagSource
 from app.llm.factory import NoActiveLlmProviderError, get_active_config, get_llm_provider
-from app.rag.ingest import clear_all_sources, delete_source, ingest_bytes, resolve_embedding_model
+from app.rag.ingest import (
+    SUPPORTED_UPLOAD_EXTENSIONS,
+    clear_all_sources,
+    delete_source,
+    ingest_bytes,
+    resolve_embedding_model,
+)
 from app.rag.seed_pack import generate_seed_pack
-from app.schemas.rag import RagSourceOut, SeedPackRequest
+from app.schemas.rag import RagSourceOut, SeedPackPreview, SeedPackRequest, StoreSeedPackRequest
 from app.security.auth import get_current_admin
 from app.security.crypto import DecryptionError
 
@@ -41,10 +49,20 @@ def list_sources(db: Session = Depends(get_db)):
 
 @router.post("/upload", response_model=RagSourceOut)
 async def upload_source(file: UploadFile, db: Session = Depends(get_db)):
+    extension = Path(file.filename or "").suffix.lower()
+    if extension not in SUPPORTED_UPLOAD_EXTENSIONS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported file type {extension or '(none)'!r}. "
+            f"Supported: {', '.join(sorted(SUPPORTED_UPLOAD_EXTENSIONS))}",
+        )
+
     cfg, provider = _require_llm(db)
     content = await file.read(_MAX_UPLOAD_BYTES + 1)
     if len(content) > _MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=413, detail="File too large (max 10 MB for this demo)")
+    if len(content) == 0:
+        raise HTTPException(status_code=400, detail="File is empty")
 
     source = await ingest_bytes(
         db,
@@ -58,19 +76,28 @@ async def upload_source(file: UploadFile, db: Session = Depends(get_db)):
     return source
 
 
-@router.post("/generate-seed-pack", response_model=RagSourceOut)
+@router.post("/generate-seed-pack", response_model=SeedPackPreview)
 async def generate_seed_pack_endpoint(payload: SeedPackRequest, db: Session = Depends(get_db)):
+    """Generates a draft only -- nothing is stored/embedded until the admin
+    reviews it and calls /store-seed-pack. Kept as a separate LLM-only call
+    (not ingest_bytes) so re-generating a draft the admin didn't like never
+    creates orphaned RagSource rows."""
     cfg, provider = _require_llm(db)
     app_config = AppConfig.get_singleton(db)
-    text = await generate_seed_pack(provider, cfg.model, payload.topic, app_config.business_name)
+    text = await generate_seed_pack(provider, cfg.model, payload.topic, app_config.business_name, payload.industry)
+    return SeedPackPreview(topic=payload.topic, industry=payload.industry, content=text)
 
+
+@router.post("/store-seed-pack", response_model=RagSourceOut)
+async def store_seed_pack_endpoint(payload: StoreSeedPackRequest, db: Session = Depends(get_db)):
+    cfg, provider = _require_llm(db)
     source = await ingest_bytes(
         db,
         provider,
         resolve_embedding_model(cfg.extra_json),
         source_name=payload.topic,
         original_filename=None,
-        content=text.encode("utf-8"),
+        content=payload.content.encode("utf-8"),
         source_type="generated",
     )
     return source

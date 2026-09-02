@@ -73,6 +73,16 @@ async def test_upload_never_uses_client_filename_as_a_path(app_and_client, tmp_p
     db.close()
 
 
+def test_chroma_collection_is_created_with_cosine_space(tmp_path):
+    """The relevance-gate threshold (Security tab) is expressed as a
+    similarity percentage -- only meaningful if the collection uses cosine
+    distance (bounded ~[0,2]) rather than Chroma's default raw L2 (unbounded,
+    scale depends on the embedding model)."""
+    store = ChromaVectorStore(persist_dir=str(tmp_path / "chroma"))
+    assert store._collection.metadata is not None
+    assert store._collection.metadata.get("hnsw:space") == "cosine"
+
+
 @pytest.mark.asyncio
 async def test_ingest_then_query_returns_relevant_context(app_and_client, tmp_path):
     _, _, session_local = app_and_client

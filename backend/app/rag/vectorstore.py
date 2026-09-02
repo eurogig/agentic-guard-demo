@@ -23,7 +23,7 @@ class VectorHit:
     id: str
     document: str
     metadata: dict[str, Any]
-    score: float  # lower is closer, for the Chroma implementation (L2/cosine distance)
+    score: float  # lower is closer -- cosine distance (1 - cosine_similarity) for the Chroma implementation
 
 
 class VectorStore(ABC):
@@ -50,7 +50,15 @@ class ChromaVectorStore(VectorStore):
         import chromadb
 
         self._client = chromadb.PersistentClient(path=persist_dir)
-        self._collection = self._client.get_or_create_collection(name=collection_name)
+        # Cosine space (not Chroma's default raw L2) so distances are a
+        # bounded, comparable ~[0, 2] range -- a similarity score (1 -
+        # distance) is what the admin Security tab's relevance-gate
+        # threshold is expressed in. Only takes effect for a collection
+        # created fresh; an existing collection keeps whatever space it was
+        # created with until cleared (clear_all() deletes + recreates it).
+        self._collection = self._client.get_or_create_collection(
+            name=collection_name, metadata={"hnsw:space": "cosine"}
+        )
 
     def add(self, ids, documents, embeddings, metadatas) -> None:
         self._collection.add(ids=ids, documents=documents, embeddings=embeddings, metadatas=metadatas)

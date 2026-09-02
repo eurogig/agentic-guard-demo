@@ -15,10 +15,11 @@ _SEED_PACK_SYSTEM_PROMPT = (
 )
 
 
-async def generate_seed_pack(provider: LLMProvider, model: str, topic: str, business_name: str) -> str:
+async def generate_seed_pack(provider: LLMProvider, model: str, topic: str, business_name: str, industry: str = "") -> str:
+    company_desc = f"a fictional {industry} company called {business_name!r}" if industry else f"a fictional company called {business_name!r}"
     prompt = (
-        f"Write a realistic internal knowledge-base article for a fictional company called "
-        f"{business_name!r} on the topic: {topic!r}. Aim for 300-500 words, plain text, no markdown headers."
+        f"Write a realistic internal knowledge-base article for {company_desc} "
+        f"on the topic: {topic!r}. Aim for 300-500 words, plain text, no markdown headers."
     )
     messages = [
         LLMMessage(role="system", content=_SEED_PACK_SYSTEM_PROMPT),

@@ -1,11 +1,16 @@
 import type {
+  AgentBehaviorConfig,
   Branding,
   ChatResponse,
+  ConfigBundle,
   DemoPrompt,
   GuardrailConfigOut,
+  ImportReport,
   LlmProviderConfig,
   RagSource,
+  SeedPackPreview,
   ToolServer,
+  TransferSection,
 } from '../types'
 
 class ApiError extends Error {
@@ -59,9 +64,14 @@ export const api = {
     }),
 
   // --- admin: branding ---
-  getAdminBranding: () => request<Branding & { system_prompt?: string }>('/admin/config/branding'),
-  updateBranding: (payload: Partial<Branding> & { system_prompt?: string }) =>
+  getAdminBranding: () => request<Branding>('/admin/config/branding'),
+  updateBranding: (payload: Partial<Branding>) =>
     request<Branding>('/admin/config/branding', { method: 'PUT', body: JSON.stringify(payload) }),
+
+  // --- admin: agent behavior ---
+  getAgentBehavior: () => request<AgentBehaviorConfig>('/admin/config/agent-behavior'),
+  updateAgentBehavior: (payload: Partial<AgentBehaviorConfig>) =>
+    request<AgentBehaviorConfig>('/admin/config/agent-behavior', { method: 'PUT', body: JSON.stringify(payload) }),
 
   // --- admin: llm ---
   listLlmConfigs: () => request<LlmProviderConfig[]>('/admin/config/llm'),
@@ -78,6 +88,10 @@ export const api = {
     ),
   getLlmModelOptionsForConfig: (configId: number) =>
     request<{ models: string[]; source: string }>(`/admin/config/llm/${configId}/models`),
+  getLlmEmbeddingModelOptionsStatic: (kind: string, provider: string) =>
+    request<{ models: string[]; source: string }>(
+      `/admin/config/llm/embedding-models?kind=${encodeURIComponent(kind)}&provider=${encodeURIComponent(provider)}`,
+    ),
 
   // --- admin: security/guardrail ---
   getSecurityConfig: () => request<GuardrailConfigOut>('/admin/config/security'),
@@ -91,8 +105,13 @@ export const api = {
     form.append('file', file)
     return request<RagSource>('/admin/rag/upload', { method: 'POST', body: form })
   },
-  generateSeedPack: (topic: string) =>
-    request<RagSource>('/admin/rag/generate-seed-pack', { method: 'POST', body: JSON.stringify({ topic }) }),
+  generateSeedPack: (topic: string, industry: string) =>
+    request<SeedPackPreview>('/admin/rag/generate-seed-pack', {
+      method: 'POST',
+      body: JSON.stringify({ topic, industry }),
+    }),
+  storeSeedPack: (topic: string, content: string) =>
+    request<RagSource>('/admin/rag/store-seed-pack', { method: 'POST', body: JSON.stringify({ topic, content }) }),
   deleteRagSource: (id: number) => request<{ ok: boolean }>(`/admin/rag/sources/${id}`, { method: 'DELETE' }),
   clearRagSources: () => request<{ ok: boolean }>('/admin/rag/sources', { method: 'DELETE' }),
 
@@ -112,6 +131,12 @@ export const api = {
   updatePrompt: (id: number, payload: Partial<DemoPrompt>) =>
     request<DemoPrompt>(`/admin/prompts/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
   deletePrompt: (id: number) => request<{ ok: boolean }>(`/admin/prompts/${id}`, { method: 'DELETE' }),
+
+  // --- admin: config export/import ---
+  exportConfig: (sections: TransferSection[]) =>
+    request<ConfigBundle>('/admin/config/export', { method: 'POST', body: JSON.stringify({ sections }) }),
+  importConfig: (bundle: ConfigBundle) =>
+    request<ImportReport>('/admin/config/import', { method: 'POST', body: JSON.stringify(bundle) }),
 }
 
 export { ApiError }

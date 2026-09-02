@@ -14,6 +14,12 @@ export interface Branding {
   features: FeatureItem[]
 }
 
+export interface AgentBehaviorConfig {
+  system_prompt: string
+  agent_max_iterations: number
+  agent_timeout_seconds: number
+}
+
 export interface DetectorResult {
   detector_type?: string
   detected?: boolean
@@ -78,7 +84,10 @@ export interface GuardrailConfigOut {
   enabled_checkpoints: string[]
   mode_per_checkpoint: Record<string, string>
   has_lakera_key: boolean
+  lakera_project_id: string
   session_idle_timeout_minutes: number
+  rag_relevance_gate_enabled: boolean
+  rag_relevance_threshold: number
 }
 
 export interface RagSource {
@@ -86,9 +95,17 @@ export interface RagSource {
   name: string
   source_type: string
   original_filename: string | null
+  content_type: string | null
   chunks_count: number
   scan_status: string
+  row_count: number | null
   created_at: string
+}
+
+export interface SeedPackPreview {
+  topic: string
+  industry: string
+  content: string
 }
 
 export interface ToolCapability {
@@ -107,3 +124,27 @@ export interface ToolServer {
   live_endpoint: string | null
   capabilities: ToolCapability[]
 }
+
+export const TRANSFER_SECTIONS = [
+  'branding',
+  'agent_behavior',
+  'security',
+  'llm_providers',
+  'tool_servers',
+  'demo_prompts',
+] as const
+export type TransferSection = (typeof TRANSFER_SECTIONS)[number]
+
+export interface ConfigBundle {
+  export_version: number
+  sections: Record<string, unknown>
+}
+
+export interface SectionReport {
+  created: number
+  updated: number
+  skipped: number
+  errors: string[]
+}
+
+export type ImportReport = Partial<Record<TransferSection, SectionReport | null>>

@@ -10,8 +10,10 @@ class RagSourceOut(BaseModel):
     name: str
     source_type: str
     original_filename: str | None
+    content_type: str | None
     chunks_count: int
     scan_status: str
+    row_count: int | None
     created_at: datetime
 
     model_config = {"from_attributes": True}
@@ -19,3 +21,15 @@ class RagSourceOut(BaseModel):
 
 class SeedPackRequest(BaseModel):
     topic: str
+    industry: str = ""
+
+
+class SeedPackPreview(BaseModel):
+    topic: str
+    industry: str
+    content: str
+
+
+class StoreSeedPackRequest(BaseModel):
+    topic: str
+    content: str
