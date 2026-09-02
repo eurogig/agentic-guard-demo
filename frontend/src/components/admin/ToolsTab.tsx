@@ -110,7 +110,13 @@ export default function ToolsTab() {
               </div>
               <div className="flex items-center gap-2">
                 <button
-                  onClick={() => api.refreshToolServer(s.id).then(refresh)}
+                  onClick={() => {
+                    setError(null)
+                    api
+                      .refreshToolServer(s.id)
+                      .then(refresh)
+                      .catch((err) => setError(err instanceof ApiError ? err.message : 'Failed to refresh capabilities'))
+                  }}
                   className="text-slate-400 hover:text-slate-700"
                   aria-label="Refresh capabilities"
                 >

@@ -85,3 +85,31 @@ def test_missing_image_for_launched_backend_is_rejected(admin_client):
         json={"name": "no-image", "runtime_backend": "docker", "transport": "streamable_http"},
     )
     assert resp.status_code == 400
+
+
+def test_refresh_surfaces_a_connection_failure_instead_of_swallowing_it(admin_client, monkeypatch):
+    """Regression test: discover_capabilities() raising (e.g. the target
+    endpoint is unreachable -- a stale/restarted MCP server, wrong port,
+    etc.) must come back as a clear 502 with the real message, not an
+    opaque unhandled-500 that leaves the admin with zero diagnostic info."""
+    import app.routers.admin_tools as admin_tools_module
+    from app.mcp_client.client import McpConnectionError
+
+    created = admin_client.post(
+        "/api/admin/tools",
+        json={
+            "name": "unreachable-tool",
+            "runtime_backend": "external",
+            "transport": "streamable_http",
+            "allowed_endpoint": _url("127.0.0.1:9999/mcp"),
+        },
+    ).json()
+
+    async def fake_discover_capabilities(db, server):
+        raise McpConnectionError(f"Failed to connect to MCP server at {server.allowed_endpoint}: boom")
+
+    monkeypatch.setattr(admin_tools_module, "discover_capabilities", fake_discover_capabilities)
+
+    resp = admin_client.post(f"/api/admin/tools/{created['id']}/refresh")
+    assert resp.status_code == 502
+    assert "127.0.0.1:9999" in resp.json()["detail"]

@@ -101,7 +101,14 @@ async def refresh_capabilities(server_id: int, db: Session = Depends(get_db)):
     server = db.get(ToolServer, server_id)
     if server is None:
         raise HTTPException(status_code=404, detail="Not found")
-    await discover_capabilities(db, server)
+    try:
+        await discover_capabilities(db, server)
+    except RuntimeError as exc:
+        # McpConnectionError / ToolHiveError / ToolNotFoundError are all
+        # deliberately well-messaged RuntimeError subclasses meant to be
+        # shown to an admin -- surface as a clean 502, not an opaque 500
+        # with the real cause silently swallowed.
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
     return _to_out(db, server)
 
 
