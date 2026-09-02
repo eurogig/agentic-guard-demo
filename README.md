@@ -49,7 +49,7 @@ python -m app.cli create-admin --username admin --setup-token "$ADMIN_SETUP_TOKE
 # (idempotent — safe to run again later without duplicating anything):
 python -m app.cli seed-demo
 
-uvicorn app.main:app --reload --port 8000
+uvicorn app.main:app --reload --port 8010
 ```
 
 **Frontend** (separate terminal):
@@ -57,8 +57,12 @@ uvicorn app.main:app --reload --port 8000
 ```bash
 cd frontend
 npm install
-npm run dev   # http://localhost:5173, proxies /api to :8000
+npm run dev   # http://localhost:5173, proxies /api to :8010
 ```
+
+(Port 8010 rather than FastAPI's usual 8000 default — deliberately, so this can run
+side-by-side with the predecessor demo on 8000. `frontend/vite.config.ts`'s proxy
+target must match whatever port you actually launch uvicorn on.)
 
 Then open `http://localhost:5173/admin/login`, sign in with the admin
 account you just created, and configure at least one LLM provider under the
