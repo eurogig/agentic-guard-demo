@@ -75,7 +75,7 @@ account you just created, and configure at least one LLM provider under the
    LiteLLM/Kong/OpenRouter endpoint instead (see `app/llm/gateway_provider.py`).
 2. **Branding tab** — set the business name, hero copy/image, theme, and the
    three feature cards for whichever fictitious customer you're demoing as.
-3. **Security tab** — pick a guardrail provider (Lakera or none) and set
+3. **Security tab** — pick a guardrail provider (AI Agent Security or none) and set
    block vs. monitor per checkpoint (input/output/tool result/RAG
    ingestion). The session idle-timeout here also controls when a chat
    conversation resets on its own.

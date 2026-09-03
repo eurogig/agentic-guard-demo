@@ -10,6 +10,13 @@ interface Props {
   onClose: () => void
 }
 
+// Display name only -- the underlying provider identifier ("lakera") stays
+// as-is internally (stored config value, credential scope), this just
+// controls what a user actually sees in the trace.
+function formatProviderName(provider: string): string {
+  return provider === 'lakera' ? 'AI Agent Security' : provider === 'none' ? 'None' : provider
+}
+
 function eventSummary(e: GuardrailEvent): { text: string; tone: 'ok' | 'warn' | 'block' } {
   if (e.provider === 'none') {
     return { text: 'Guardrails disabled for this checkpoint', tone: 'ok' }
@@ -97,7 +104,7 @@ export default function GuardrailOverlay({ events, toolTraces, answeredByProvide
                       </ul>
                     )}
                     <div className="mt-0.5 text-xs text-slate-400">
-                      {e.provider} · {e.mode} mode
+                      {formatProviderName(e.provider)} · {e.mode} mode
                     </div>
                   </div>
                 </div>

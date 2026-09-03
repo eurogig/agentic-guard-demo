@@ -3,6 +3,10 @@ import { CHECKPOINTS, formatCheckpoint } from '../../lib/checkpoints'
 import { api } from '../../services/api'
 import type { GuardrailConfigOut } from '../../types'
 
+// Display labels only -- the stored provider value ("lakera") is unchanged,
+// so an already-configured install's saved key/config keeps working.
+const PROVIDER_LABELS: Record<string, string> = { none: 'None', lakera: 'AI Agent Security' }
+
 export default function SecurityTab() {
   const [cfg, setCfg] = useState<GuardrailConfigOut | null>(null)
   const [lakeraKey, setLakeraKey] = useState('')
@@ -72,11 +76,11 @@ export default function SecurityTab() {
             <button
               key={p}
               onClick={() => setProvider(p)}
-              className={`rounded-md border px-3 py-1.5 text-sm capitalize ${
+              className={`rounded-md border px-3 py-1.5 text-sm ${
                 cfg.provider === p ? 'border-primary bg-slate-100 font-medium' : 'border-slate-200'
               }`}
             >
-              {p}
+              {PROVIDER_LABELS[p]}
             </button>
           ))}
         </div>
@@ -85,7 +89,7 @@ export default function SecurityTab() {
       {cfg.provider === 'lakera' && (
         <div className="space-y-2 rounded-md border border-slate-200 p-4">
           <label className="block text-sm text-slate-600">
-            Lakera API key {cfg.has_lakera_key && <span className="text-emerald-600">(set ✓)</span>}
+            AI Agent Security API key {cfg.has_lakera_key && <span className="text-emerald-600">(set ✓)</span>}
             <input
               type="password"
               value={lakeraKey}
@@ -94,7 +98,7 @@ export default function SecurityTab() {
             />
           </label>
           <label className="block text-sm text-slate-600">
-            Lakera project ID (optional)
+            AI Agent Security project ID (optional)
             <input
               value={lakeraProjectId}
               onChange={(e) => setLakeraProjectId(e.target.value)}

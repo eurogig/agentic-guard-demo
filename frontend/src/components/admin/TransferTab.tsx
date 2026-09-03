@@ -71,7 +71,7 @@ export default function TransferTab() {
     <div className="max-w-2xl space-y-8">
       <h2 className="text-lg font-semibold">Import / Export</h2>
       <p className="text-sm text-slate-500">
-        Move this demo's setup between machines. API keys, the Lakera key, and RAG
+        Move this demo's setup between machines. API keys, the AI Agent Security key, and RAG
         documents/uploads are never included — re-enter credentials and re-upload/generate RAG
         content on the target install.
       </p>

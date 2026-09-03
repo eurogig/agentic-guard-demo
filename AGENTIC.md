@@ -36,7 +36,7 @@ flowchart TB
 
     subgraph Pluggable["Pluggable providers (config-driven, not code-per-vendor)"]
         LLM["LLMProvider<br/>OpenAI / Azure / Anthropic / Gateway"]
-        Guard["GuardrailProvider<br/>Lakera / None"]
+        Guard["GuardrailProvider<br/>AI Agent Security / None"]
         Runtime["ToolRuntime<br/>ToolHive (cli/api/k8s) / Docker / External"]
     end
 
@@ -54,7 +54,7 @@ flowchart TB
 ```
 
 **Why it's built this way:** the vendor for each of the three pluggable
-pieces is a config row, not a code branch. Swapping Lakera for "no
+pieces is a config row, not a code branch. Swapping AI Agent Security for "no
 guardrails," or a direct OpenAI key for a LiteLLM/Kong/OpenRouter gateway,
 or ToolHive for plain Docker, never touches `agent/loop.py`. That's the
 whole point of the three ABCs (`LLMProvider`, `GuardrailProvider`,
@@ -178,7 +178,7 @@ and speaks MCP over that. Three interchangeable runtimes exist today:
 | Abstraction | Config-driven choices | Where the "so what" is |
 |---|---|---|
 | `LLMProvider` | Direct: OpenAI, Azure OpenAI, Anthropic. Gateway (one class, any vendor): LiteLLM, Kong, OpenRouter, generic OpenAI-compatible | Most demo boxes don't have a direct OpenAI/Anthropic key — a gateway (e.g. pointed at Check Point's internal Azure OpenAI) means zero code changes to add a new one |
-| `GuardrailProvider` | Lakera, or None | Flip guardrails off entirely for an A/B "watch what happens without protection" moment, then back on |
+| `GuardrailProvider` | AI Agent Security, or None | Flip guardrails off entirely for an A/B "watch what happens without protection" moment, then back on |
 | `ToolRuntime` | ToolHive (cli/api/k8s), Docker, External | Same registered tool server concept works whether you're on a laptop, in Compose, or in a real cluster |
 
 ## 5. Per-prompt model override — a deliberate design choice
