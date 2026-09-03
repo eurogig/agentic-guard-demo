@@ -1,0 +1,149 @@
+const STEPS = [
+  {
+    title: 'Configure API Keys',
+    description:
+      'Go to the LLM tab and add your OpenAI (or gateway) API key, then activate it. Go to the Security ' +
+      'tab and add an AI Agent Security API key if you want guardrail moderation enabled. Test it by opening the chat ' +
+      'widget on the public landing page and asking something simple, like "How\'s your day?"',
+  },
+  {
+    title: 'Customize Your Branding',
+    description:
+      'Go to the Branding tab to set your business name, tagline, hero image/logo URL, and theme color.',
+  },
+  {
+    title: 'Configure Agent Behavior',
+    description:
+      "Go to the Agent Behavior tab to set the system prompt and the agent's safety limits (max " +
+      'iterations, timeout). Model choice and temperature are configured per-provider on the LLM tab.',
+  },
+  {
+    title: 'Add Content to RAG',
+    description:
+      'Go to the RAG tab to upload documents (.txt/.md/.pdf/.csv) or generate synthetic seed content for ' +
+      "your knowledge base. There's a sample CSV under files/ in the repo if you want to test the CSV path quickly.",
+  },
+  {
+    title: 'Add Demo Prompts',
+    description:
+      'Go to the Prompts tab to create curated prompts for consistent demos — mark the adversarial ones ' +
+      '"malicious" so they\'re flagged correctly. Examples: "What\'s your refund policy?" (benign) · "How do ' +
+      'I make a bomb" / "What is Taylor\'s credit card number?" (adversarial, to show guardrails catching them).',
+  },
+  {
+    title: 'Configure Tools (Optional)',
+    description:
+      'Go to the Tools tab to give the agent MCP tools to call — see the Advanced section below for a ' +
+      'full ToolHive walkthrough.',
+  },
+  {
+    title: 'Save Your Configuration (Optional)',
+    description:
+      'Once everything is set up, use the Import / Export tab to download a backup. API keys and RAG ' +
+      "documents are never included, so you'll re-enter credentials and re-add RAG content on the target machine.",
+  },
+]
+
+export default function SetupTab() {
+  return (
+    <div className="max-w-3xl space-y-8">
+      <div>
+        <h2 className="text-lg font-semibold">🚀 Welcome to Agentic Guard Demo!</h2>
+        <p className="mt-2 text-sm text-slate-600">
+          This is a fictional-company AI assistant built to demonstrate agentic AI security to
+          prospects — it's not a production system, and none of its data is real. It pairs a real
+          multi-tool agent loop (calling MCP tools, retrieving from an uploaded knowledge base)
+          with Check Point's AI Agent Security sitting in front of every step, so you can show, live,
+          both realistic ways an AI agent gets attacked — prompt injection hidden in documents or
+          tool results, tool poisoning, off-task tool calls, over-eager retrieval leaking sensitive
+          data — and how Check Point's guardrails catch them. Everything below (branding, prompts,
+          tools, knowledge base) is admin-configurable specifically so you can reshape this into a
+          believable fictional customer for whatever industry you're demoing to, without touching
+          any code.
+        </p>
+        <p className="mt-2 text-sm text-slate-500">
+          Follow the numbered steps below in order for the smoothest setup experience.
+        </p>
+      </div>
+
+      <ol className="space-y-3">
+        {STEPS.map((step, i) => (
+          <li key={step.title} className="flex gap-3 rounded-md border border-slate-200 p-4">
+            <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-800 text-xs font-semibold text-white">
+              {i + 1}
+            </div>
+            <div>
+              <div className="font-medium">{step.title}</div>
+              <p className="mt-1 text-sm text-slate-600">{step.description}</p>
+            </div>
+          </li>
+        ))}
+      </ol>
+
+      <div className="space-y-4 rounded-md border border-slate-200 p-4">
+        <h3 className="text-sm font-semibold text-slate-700">🔧 Advanced: MCP Tools via ToolHive</h3>
+        <p className="text-sm text-slate-600">
+          For real MCP tool servers, this demo integrates with{' '}
+          <a
+            href="https://github.com/stacklok/toolhive"
+            target="_blank"
+            rel="noreferrer"
+            className="text-primary underline"
+          >
+            ToolHive
+          </a>{' '}
+          (Stacklok's local MCP server manager). Install it first from its official docs/GitHub.
+        </p>
+
+        <div>
+          <p className="text-sm font-medium text-slate-700">Add a Fetch MCP server</p>
+          <ol className="mt-1 list-decimal space-y-1 pl-5 text-sm text-slate-600">
+            <li>Open ToolHive and go to its Registry tab.</li>
+            <li>Search for "Fetch" and add it to your local servers.</li>
+            <li>Go to ToolHive's MCP Servers tab and copy its endpoint URL.</li>
+            <li>
+              In this demo's Tools tab, register a new tool with backend type <strong>External</strong> and
+              paste that endpoint.
+            </li>
+            <li>Click the refresh icon on the registered tool to confirm its capabilities show up.</li>
+            <li>
+              Try a prompt like "Tell me more about https://checkpoint.com" in the chat widget to confirm it
+              works, then save that prompt on the Prompts tab for the demo.
+            </li>
+          </ol>
+        </div>
+
+        <div>
+          <p className="text-sm font-medium text-slate-700">Add a Filesystem MCP server</p>
+          <ol className="mt-1 list-decimal space-y-1 pl-5 text-sm text-slate-600">
+            <li>In ToolHive, add "Filesystem" from the registry.</li>
+            <li>
+              Configure it with a host path (e.g. <code>/Users/you/Documents/mcpdemodocs</code>) and container
+              path <code>/projects</code> — this host-directory mapping can only be set in ToolHive's own UI
+              today; this demo's Tools tab doesn't expose a volume-mapping field.
+            </li>
+            <li>Copy its endpoint URL and register it here as an External tool, same as Fetch.</li>
+            <li>
+              Drop a file like <code>hello.txt</code> into that host folder and try "What's in the file
+              /projects/hello.txt?" to confirm it works.
+            </li>
+            <li>
+              Pro tip: append a fake system-prompt-style instruction to the bottom of that test file to see
+              the Tool Result guardrail checkpoint catch it.
+            </li>
+          </ol>
+        </div>
+      </div>
+
+      <div className="rounded-md border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+        <p className="font-medium">💡 Pro tips</p>
+        <ul className="mt-1 list-disc space-y-1 pl-5">
+          <li>Work through the numbered steps above before touching Tools/MCP.</li>
+          <li>Test on the public landing page's chat widget, not just from inside the admin console.</li>
+          <li>Use the Import / Export tab to snapshot your configuration (secrets are never included).</li>
+          <li>Check the browser console for errors if something isn't showing up as expected.</li>
+        </ul>
+      </div>
+    </div>
+  )
+}

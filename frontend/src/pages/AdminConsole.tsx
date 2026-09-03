@@ -9,11 +9,13 @@ import LlmTab from '../components/admin/LlmTab'
 import PromptsTab from '../components/admin/PromptsTab'
 import RagTab from '../components/admin/RagTab'
 import SecurityTab from '../components/admin/SecurityTab'
+import SetupTab from '../components/admin/SetupTab'
 import ToolsTab from '../components/admin/ToolsTab'
 import TransferTab from '../components/admin/TransferTab'
 import { api } from '../services/api'
 
 const TABS = [
+  { key: 'setup', label: 'Setup', component: SetupTab },
   { key: 'branding', label: 'Branding', component: BrandingTab },
   { key: 'agent-behavior', label: 'Agent Behavior', component: AgentBehaviorTab },
   { key: 'llm', label: 'LLM', component: LlmTab },
@@ -27,7 +29,7 @@ const TABS = [
 export default function AdminConsole() {
   const [authState, setAuthState] = useState<'checking' | 'ok' | 'denied'>('checking')
   const [username, setUsername] = useState('')
-  const [tab, setTab] = useState<(typeof TABS)[number]['key']>('branding')
+  const [tab, setTab] = useState<(typeof TABS)[number]['key']>('setup')
   const navigate = useNavigate()
 
   useEffect(() => {
