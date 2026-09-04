@@ -10,9 +10,11 @@ from app.llm.base import LLMMessage, LLMProvider, LLMResponse, ToolSpec
 
 class GatewayProvider(LLMProvider):
     """A single implementation for any OpenAI-Chat-Completions-compatible
-    gateway: LiteLLM, Kong AI Gateway, OpenRouter, or a CSP-native gateway.
-    All of these are reached the same way — a `base_url` + bearer token —
-    so adding a new one is a new `llm_provider_config` row, not new code.
+    gateway: LiteLLM, Kong AI Gateway, OpenRouter, a CSP-native gateway, or a
+    local Ollama instance (http://localhost:11434/v1 — Ollama's own
+    OpenAI-compat shim, no API key required). All of these are reached the
+    same way — a `base_url` + optional bearer token — so adding a new one is
+    a new `llm_provider_config` row, not new code.
 
     This is how Check Point's internal Azure OpenAI (non-standard wire
     format) is reached today: point this at a self-hosted LiteLLM instance

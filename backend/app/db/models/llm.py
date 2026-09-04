@@ -15,10 +15,14 @@ class LlmProviderConfig(Base, TimestampMixin):
     re-entering credentials.
 
     kind="direct"  -> provider in {"openai", "azure_openai", "anthropic"}
-    kind="gateway" -> provider in {"litellm", "openrouter", "kong", "generic_openai_compatible"}
+    kind="gateway" -> provider in {"litellm", "openrouter", "kong", "generic_openai_compatible", "ollama"}
                       all handled by the single GatewayProvider implementation,
                       since they all speak an OpenAI-Chat-Completions-compatible
-                      wire format — see app/llm/gateway_provider.py.
+                      wire format — see app/llm/gateway_provider.py. "ollama" is
+                      a local, unauthenticated instance (base_url typically
+                      http://localhost:11434/v1) rather than a remote gateway,
+                      but the wire format and live /v1/models discovery are
+                      identical, so no separate provider class is needed.
 
     Secrets (API key / bearer token) live in `credentials` under
     scope=f"llm:{id}:{provider}" (direct) or f"llm:gateway:{id}:{provider}"

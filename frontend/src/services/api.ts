@@ -92,6 +92,10 @@ export const api = {
     request<{ models: string[]; source: string }>(
       `/admin/config/llm/embedding-models?kind=${encodeURIComponent(kind)}&provider=${encodeURIComponent(provider)}`,
     ),
+  getOllamaModelOptionsLive: (baseUrl: string) =>
+    request<{ models: string[]; source: string }>(
+      `/admin/config/llm/ollama-models?base_url=${encodeURIComponent(baseUrl)}`,
+    ),
 
   // --- admin: security/guardrail ---
   getSecurityConfig: () => request<GuardrailConfigOut>('/admin/config/security'),

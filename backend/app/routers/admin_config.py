@@ -12,11 +12,13 @@ from app.db.models.llm import LlmProviderConfig
 from app.guardrails.factory import get_guardrail_config
 from app.llm.embedding_model_catalog import STATIC_EMBEDDING_MODEL_CATALOG
 from app.llm.factory import get_llm_provider
+from app.llm.gateway_provider import GatewayProvider
 from app.llm.model_catalog import GATEWAY_FALLBACK_MODELS, STATIC_MODEL_CATALOG
 from app.schemas.agent_behavior import AgentBehaviorOut, AgentBehaviorUpdate
 from app.schemas.branding import BrandingOut, BrandingUpdate
 from app.schemas.llm import LlmProviderConfigCreate, LlmProviderConfigOut, LlmProviderConfigUpdate
 from app.security.auth import get_current_admin
+from app.security.url_allowlist import UrlNotAllowedError, validate_tool_endpoint
 
 # Every route below requires an authenticated admin session — enforced at
 # the router level so new endpoints added here are gated automatically.
@@ -162,8 +164,33 @@ def get_llm_model_options_static(kind: str, provider: str, _: AdminUser = Depend
     never a live fetch (an admin-typed base_url that hasn't been saved is
     an unvetted URL; deliberately not opening a second URL-fetching surface
     parallel to security/url_allowlist.py, which exists specifically for
-    already-registered external tool-server endpoints)."""
+    already-registered external tool-server endpoints). Ollama is the one
+    exception -- see get_ollama_model_options_live below."""
     return _static_model_options(kind, provider)
+
+
+@router.get("/llm/ollama-models")
+async def get_ollama_model_options_live(base_url: str, _: AdminUser = Depends(get_current_admin)):
+    """Live model discovery for a not-yet-saved Ollama gateway config.
+
+    Safe to live-fetch pre-save here, unlike other gateways (see
+    get_llm_model_options_static's docstring): `base_url` is validated
+    against the same loopback/private-network allow-list already used for
+    external tool-server endpoints, so this can never be pointed at an
+    arbitrary public URL the admin just typed in -- only at something
+    running on this machine or its local network, matching where Ollama
+    actually lives."""
+    try:
+        validate_tool_endpoint(base_url)
+    except UrlNotAllowedError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    provider = GatewayProvider(base_url=base_url, api_key="")
+    try:
+        models = await asyncio.wait_for(provider.list_models(), timeout=5.0)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Could not reach Ollama at {base_url}: {exc}") from exc
+    return {"models": models, "source": "live"}
 
 
 @router.get("/llm/embedding-models")

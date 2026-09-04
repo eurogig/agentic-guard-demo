@@ -3,7 +3,13 @@ import { api } from '../../services/api'
 import type { LlmProviderConfig } from '../../types'
 
 const DIRECT_PROVIDERS = ['openai', 'azure_openai', 'anthropic']
-const GATEWAY_PROVIDERS = ['litellm', 'openrouter', 'kong', 'generic_openai_compatible']
+const GATEWAY_PROVIDERS = ['litellm', 'openrouter', 'kong', 'generic_openai_compatible', 'ollama']
+// Ollama's own OpenAI-compat endpoint -- already speaks the same wire
+// format GatewayProvider uses for every other gateway, needs no API key,
+// and its /v1/models list is exactly the set of locally pulled models
+// (not a remote catalog), so "only show downloaded models" falls out for
+// free from the existing live-fetch model-options code path.
+const OLLAMA_DEFAULT_BASE_URL = 'http://localhost:11434/v1'
 
 export default function LlmTab() {
   const [configs, setConfigs] = useState<LlmProviderConfig[]>([])
@@ -24,14 +30,32 @@ export default function LlmTab() {
   useEffect(refresh, [])
 
   // Model options for the create form are always the static/fallback list
-  // (kind+provider only, no row exists yet to live-fetch against).
+  // (kind+provider only, no row exists yet to live-fetch against) -- EXCEPT
+  // Ollama, whose base_url is a known-safe loopback address rather than an
+  // unvetted admin-typed URL, so a live pre-save fetch is safe there and
+  // gives "only models you've actually downloaded" instead of a generic
+  // (and irrelevant) fallback list.
   useEffect(() => {
+    if (kind === 'gateway' && provider === 'ollama' && baseUrl) {
+      api
+        .getOllamaModelOptionsLive(baseUrl)
+        .then((r) => setModelOptions(r.models))
+        .catch(() => setModelOptions([]))
+      return
+    }
     api.getLlmModelOptionsStatic(kind, provider).then((r) => setModelOptions(r.models))
-  }, [kind, provider])
+  }, [kind, provider, baseUrl])
 
   useEffect(() => {
+    if (kind === 'gateway' && provider === 'ollama' && baseUrl) {
+      api
+        .getOllamaModelOptionsLive(baseUrl)
+        .then((r) => setEmbeddingModelOptions(r.models))
+        .catch(() => setEmbeddingModelOptions([]))
+      return
+    }
     api.getLlmEmbeddingModelOptionsStatic(kind, provider).then((r) => setEmbeddingModelOptions(r.models))
-  }, [kind, provider])
+  }, [kind, provider, baseUrl])
 
   async function create() {
     await api.createLlmConfig({
@@ -99,7 +123,13 @@ export default function LlmTab() {
           Provider
           <select
             value={provider}
-            onChange={(e) => setProvider(e.target.value)}
+            onChange={(e) => {
+              const next = e.target.value
+              setProvider(next)
+              // Prefill the local Ollama endpoint so there's nothing to look
+              // up -- never overwrites a URL the admin already typed.
+              if (next === 'ollama' && !baseUrl) setBaseUrl(OLLAMA_DEFAULT_BASE_URL)
+            }}
             className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
           >
             {(kind === 'direct' ? DIRECT_PROVIDERS : GATEWAY_PROVIDERS).map((p) => (
@@ -112,13 +142,20 @@ export default function LlmTab() {
 
         {kind === 'gateway' && (
           <label className="block text-sm text-slate-600">
-            Base URL (e.g. your LiteLLM/Kong/OpenRouter endpoint)
+            Base URL (e.g. your LiteLLM/Kong/OpenRouter endpoint, or a local Ollama instance)
             <input
               value={baseUrl}
               onChange={(e) => setBaseUrl(e.target.value)}
-              placeholder="https://your-gateway.internal/v1"
+              placeholder={provider === 'ollama' ? OLLAMA_DEFAULT_BASE_URL : 'https://your-gateway.internal/v1'}
               className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
             />
+            {provider === 'ollama' && (
+              <p className="mt-1 text-xs text-slate-400">
+                Runs fully offline against your own machine — no API key needed. Pull a model first
+                with e.g. <code>ollama pull llama3.1</code>; only models you've already downloaded
+                show up below.
+              </p>
+            )}
           </label>
         )}
 
@@ -127,7 +164,7 @@ export default function LlmTab() {
           <input
             value={model}
             onChange={(e) => setModel(e.target.value)}
-            placeholder={provider === 'azure_openai' ? 'your-deployment-name' : 'gpt-4o'}
+            placeholder={provider === 'azure_openai' ? 'your-deployment-name' : provider === 'ollama' ? 'llama3.1' : 'gpt-4o'}
             list="llm-model-options"
             className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
           />
@@ -150,7 +187,13 @@ export default function LlmTab() {
             <input
               value={embeddingModel}
               onChange={(e) => setEmbeddingModel(e.target.value)}
-              placeholder={provider === 'azure_openai' ? 'your-embedding-deployment-name' : 'text-embedding-3-small'}
+              placeholder={
+                provider === 'azure_openai'
+                  ? 'your-embedding-deployment-name'
+                  : provider === 'ollama'
+                    ? 'nomic-embed-text'
+                    : 'text-embedding-3-small'
+              }
               list="llm-embedding-model-options"
               className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
             />
@@ -165,6 +208,13 @@ export default function LlmTab() {
                 Azure resource.
               </p>
             )}
+            {provider === 'ollama' && (
+              <p className="mt-1 text-xs text-slate-400">
+                Most chat models (llama3.1, etc.) don't support embeddings — pull a dedicated
+                embedding model like <code>nomic-embed-text</code> first if you want RAG to work
+                fully offline too.
+              </p>
+            )}
           </label>
         )}
         {provider === 'anthropic' && (
@@ -175,7 +225,7 @@ export default function LlmTab() {
         )}
 
         <label className="block text-sm text-slate-600">
-          API key
+          API key {provider === 'ollama' && '(not needed for a local Ollama instance)'}
           <input
             type="password"
             value={apiKey}

@@ -92,3 +92,31 @@ def test_embedding_catalog_gateway_kind_returns_fallback(admin_client):
     resp = admin_client.get("/api/admin/config/llm/embedding-models?kind=gateway&provider=litellm")
     assert resp.status_code == 200
     assert resp.json()["source"] == "fallback"
+
+
+def test_ollama_live_models_rejects_a_public_base_url(admin_client):
+    # Unlike other gateways, this endpoint live-fetches BEFORE any row is
+    # saved -- only safe because it's restricted to loopback/private-network
+    # targets, same allow-list as external tool-server endpoints.
+    resp = admin_client.get("/api/admin/config/llm/ollama-models?base_url=http://example.com/v1")
+    assert resp.status_code == 400
+
+
+def test_ollama_live_models_returns_502_when_nothing_is_listening(admin_client):
+    resp = admin_client.get("/api/admin/config/llm/ollama-models?base_url=http://127.0.0.1:1/v1")
+    assert resp.status_code == 502
+
+
+def test_ollama_live_models_accepts_loopback_and_returns_live_source(admin_client, monkeypatch):
+    from app.llm.gateway_provider import GatewayProvider
+
+    async def fake_list_models(self):
+        return ["llama3:latest", "deepseek-r1:latest"]
+
+    monkeypatch.setattr(GatewayProvider, "list_models", fake_list_models)
+
+    resp = admin_client.get("/api/admin/config/llm/ollama-models?base_url=http://localhost:11434/v1")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["source"] == "live"
+    assert body["models"] == ["llama3:latest", "deepseek-r1:latest"]
