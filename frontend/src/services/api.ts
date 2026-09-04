@@ -93,7 +93,7 @@ export const api = {
       `/admin/config/llm/embedding-models?kind=${encodeURIComponent(kind)}&provider=${encodeURIComponent(provider)}`,
     ),
   getOllamaModelOptionsLive: (baseUrl: string) =>
-    request<{ models: string[]; source: string }>(
+    request<{ models: string[]; source: string; embedding_models: string[] }>(
       `/admin/config/llm/ollama-models?base_url=${encodeURIComponent(baseUrl)}`,
     ),
 

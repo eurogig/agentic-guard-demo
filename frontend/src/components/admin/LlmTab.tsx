@@ -22,6 +22,8 @@ export default function LlmTab() {
   const [modelOptions, setModelOptions] = useState<string[]>([])
   const [embeddingModel, setEmbeddingModel] = useState('')
   const [embeddingModelOptions, setEmbeddingModelOptions] = useState<string[]>([])
+  // null = "haven't checked yet / not Ollama"; [] = checked, genuinely none found
+  const [ollamaEmbeddingCapableModels, setOllamaEmbeddingCapableModels] = useState<string[] | null>(null)
 
   function refresh() {
     api.listLlmConfigs().then(setConfigs)
@@ -34,26 +36,30 @@ export default function LlmTab() {
   // Ollama, whose base_url is a known-safe loopback address rather than an
   // unvetted admin-typed URL, so a live pre-save fetch is safe there and
   // gives "only models you've actually downloaded" instead of a generic
-  // (and irrelevant) fallback list.
+  // (and irrelevant) fallback list. One request covers both dropdowns plus
+  // the embedding-capability check (Ollama's native /api/tags is the only
+  // place that's exposed -- most chat models can't embed at all).
   useEffect(() => {
     if (kind === 'gateway' && provider === 'ollama' && baseUrl) {
       api
         .getOllamaModelOptionsLive(baseUrl)
-        .then((r) => setModelOptions(r.models))
-        .catch(() => setModelOptions([]))
+        .then((r) => {
+          setModelOptions(r.models)
+          setOllamaEmbeddingCapableModels(r.embedding_models)
+          // Fall back to the full model list if we couldn't identify a
+          // dedicated embedding model -- better to let the admin try
+          // something than to leave the field with zero suggestions.
+          setEmbeddingModelOptions(r.embedding_models.length > 0 ? r.embedding_models : r.models)
+        })
+        .catch(() => {
+          setModelOptions([])
+          setEmbeddingModelOptions([])
+          setOllamaEmbeddingCapableModels(null)
+        })
       return
     }
+    setOllamaEmbeddingCapableModels(null)
     api.getLlmModelOptionsStatic(kind, provider).then((r) => setModelOptions(r.models))
-  }, [kind, provider, baseUrl])
-
-  useEffect(() => {
-    if (kind === 'gateway' && provider === 'ollama' && baseUrl) {
-      api
-        .getOllamaModelOptionsLive(baseUrl)
-        .then((r) => setEmbeddingModelOptions(r.models))
-        .catch(() => setEmbeddingModelOptions([]))
-      return
-    }
     api.getLlmEmbeddingModelOptionsStatic(kind, provider).then((r) => setEmbeddingModelOptions(r.models))
   }, [kind, provider, baseUrl])
 
@@ -208,7 +214,23 @@ export default function LlmTab() {
                 Azure resource.
               </p>
             )}
-            {provider === 'ollama' && (
+            {provider === 'ollama' && ollamaEmbeddingCapableModels !== null && ollamaEmbeddingCapableModels.length === 0 && (
+              <p className="mt-1 rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">
+                No embedding-capable model found on this machine — the models you have don't
+                support it. Pull one to enable RAG here:
+                <br />
+                <code className="mt-1 inline-block rounded bg-white px-1.5 py-0.5">
+                  ollama pull nomic-embed-text
+                </code>{' '}
+                (then refresh this page).
+              </p>
+            )}
+            {provider === 'ollama' && ollamaEmbeddingCapableModels !== null && ollamaEmbeddingCapableModels.length > 0 && (
+              <p className="mt-1 text-xs text-emerald-600">
+                Detected embedding-capable model(s) on this machine: {ollamaEmbeddingCapableModels.join(', ')}
+              </p>
+            )}
+            {provider === 'ollama' && ollamaEmbeddingCapableModels === null && (
               <p className="mt-1 text-xs text-slate-400">
                 Most chat models (llama3.1, etc.) don't support embeddings — pull a dedicated
                 embedding model like <code>nomic-embed-text</code> first if you want RAG to work

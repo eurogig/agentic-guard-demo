@@ -4,6 +4,24 @@ for direct providers, live-fetch-with-fallback for gateways, free text
 
 from __future__ import annotations
 
+import httpx
+
+
+def _install_ollama_tags_mock_transport(monkeypatch, handler):
+    """Swaps the network transport used by _ollama_embedding_capable_models'
+    httpx.AsyncClient for a MockTransport, so these tests are deterministic
+    regardless of whether a real Ollama instance happens to be running on
+    the machine executing them (unlike GatewayProvider.list_models, which
+    tests here mock directly instead, /api/tags has no existing abstraction
+    to substitute)."""
+    real_async_client = httpx.AsyncClient
+
+    def fake_async_client(*args, **kwargs):
+        kwargs.pop("timeout", None)
+        return real_async_client(transport=httpx.MockTransport(handler), timeout=5.0)
+
+    monkeypatch.setattr("app.routers.admin_config.httpx.AsyncClient", fake_async_client)
+
 
 def test_static_catalog_for_openai(admin_client):
     resp = admin_client.get("/api/admin/config/llm/models?kind=direct&provider=openai")
@@ -114,9 +132,60 @@ def test_ollama_live_models_accepts_loopback_and_returns_live_source(admin_clien
         return ["llama3:latest", "deepseek-r1:latest"]
 
     monkeypatch.setattr(GatewayProvider, "list_models", fake_list_models)
+    _install_ollama_tags_mock_transport(monkeypatch, lambda request: httpx.Response(200, json={"models": []}))
 
     resp = admin_client.get("/api/admin/config/llm/ollama-models?base_url=http://localhost:11434/v1")
     assert resp.status_code == 200
     body = resp.json()
     assert body["source"] == "live"
     assert body["models"] == ["llama3:latest", "deepseek-r1:latest"]
+
+
+def test_ollama_live_models_detects_embedding_capable_models(admin_client, monkeypatch):
+    from app.llm.gateway_provider import GatewayProvider
+
+    async def fake_list_models(self):
+        return ["llama3:latest", "nomic-embed-text:latest"]
+
+    monkeypatch.setattr(GatewayProvider, "list_models", fake_list_models)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/api/tags"
+        return httpx.Response(
+            200,
+            json={
+                "models": [
+                    {"name": "llama3:latest", "capabilities": ["completion"]},
+                    {"name": "nomic-embed-text:latest", "capabilities": ["embedding"]},
+                ]
+            },
+        )
+
+    _install_ollama_tags_mock_transport(monkeypatch, handler)
+
+    resp = admin_client.get("/api/admin/config/llm/ollama-models?base_url=http://localhost:11434/v1")
+    assert resp.status_code == 200
+    assert resp.json()["embedding_models"] == ["nomic-embed-text:latest"]
+
+
+def test_ollama_live_models_embedding_detection_fails_soft_when_tags_unreachable(admin_client, monkeypatch):
+    """The embedding-capability check is best-effort -- if /api/tags can't
+    be reached for any reason, the whole request must still succeed with
+    the chat-model list intact, just an empty embedding_models."""
+    from app.llm.gateway_provider import GatewayProvider
+
+    async def fake_list_models(self):
+        return ["llama3:latest"]
+
+    monkeypatch.setattr(GatewayProvider, "list_models", fake_list_models)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("simulated: /api/tags unreachable", request=request)
+
+    _install_ollama_tags_mock_transport(monkeypatch, handler)
+
+    resp = admin_client.get("/api/admin/config/llm/ollama-models?base_url=http://localhost:11434/v1")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["models"] == ["llama3:latest"]
+    assert body["embedding_models"] == []

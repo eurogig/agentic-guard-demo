@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
@@ -169,6 +170,26 @@ def get_llm_model_options_static(kind: str, provider: str, _: AdminUser = Depend
     return _static_model_options(kind, provider)
 
 
+async def _ollama_embedding_capable_models(base_url: str) -> list[str]:
+    """Ollama's native /api/tags -- NOT the OpenAI-compat /v1/models used by
+    GatewayProvider.list_models() -- is the only place per-model
+    `capabilities` are exposed. Used purely to tell the admin UI which
+    locally-downloaded models can actually do embeddings, since most chat
+    models (llama3.1, etc.) can't. Best-effort: any failure here just means
+    "couldn't tell," never fails the whole models request over it."""
+    tags_url = base_url.rstrip("/")
+    if tags_url.endswith("/v1"):
+        tags_url = tags_url[: -len("/v1")]
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            resp = await client.get(f"{tags_url}/api/tags")
+            resp.raise_for_status()
+            data = resp.json()
+    except Exception:  # noqa: BLE001 — best-effort only, see docstring
+        return []
+    return [m["name"] for m in data.get("models", []) if "embedding" in (m.get("capabilities") or [])]
+
+
 @router.get("/llm/ollama-models")
 async def get_ollama_model_options_live(base_url: str, _: AdminUser = Depends(get_current_admin)):
     """Live model discovery for a not-yet-saved Ollama gateway config.
@@ -190,7 +211,9 @@ async def get_ollama_model_options_live(base_url: str, _: AdminUser = Depends(ge
         models = await asyncio.wait_for(provider.list_models(), timeout=5.0)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Could not reach Ollama at {base_url}: {exc}") from exc
-    return {"models": models, "source": "live"}
+
+    embedding_models = await _ollama_embedding_capable_models(base_url)
+    return {"models": models, "source": "live", "embedding_models": embedding_models}
 
 
 @router.get("/llm/embedding-models")
