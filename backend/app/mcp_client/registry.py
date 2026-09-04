@@ -21,9 +21,12 @@ from app.db.models.tools import ToolCapability, ToolServer
 from app.guardrails.base import CheckPoint
 from app.guardrails.service import run as guardrail_run
 from app.llm.base import ToolCall, ToolSpec
+from app.logging_config import get_logger
 from app.mcp_client.client import McpConnection
 from app.mcp_runtime.base import RuntimeEndpoint, ServerSpec
 from app.mcp_runtime.factory import get_tool_runtime
+
+logger = get_logger()
 
 
 class ToolNotFoundError(RuntimeError):
@@ -105,6 +108,13 @@ async def discover_capabilities(db: Session, server: ToolServer) -> list[ToolCap
         )
     db.add_all(rows)
     db.commit()
+    logger.info(
+        "tool_discovery server=%s discovered=%d kept=%d excluded_by_guardrail=%d",
+        server.name,
+        len(discovered),
+        len(rows),
+        len(discovered) - len(rows),
+    )
     return rows
 
 

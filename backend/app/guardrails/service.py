@@ -14,6 +14,9 @@ from sqlalchemy.orm import Session
 from app.db.models.guardrail import GuardrailEvent
 from app.guardrails.base import CheckPoint, GuardrailResult, Mode
 from app.guardrails.factory import get_guardrail_config, get_guardrail_provider
+from app.logging_config import get_logger
+
+logger = get_logger()
 
 
 async def run(checkpoint: CheckPoint, content: str, context: dict[str, Any], db: Session) -> GuardrailResult:
@@ -35,6 +38,16 @@ async def run(checkpoint: CheckPoint, content: str, context: dict[str, Any], db:
         result.action = "logged_only"
     else:
         result.action = "passed"
+
+    logger.info(
+        "guardrail checkpoint=%s provider=%s mode=%s flagged=%s action=%s session=%s",
+        checkpoint.value,
+        provider.name,
+        mode.value,
+        result.flagged,
+        result.action,
+        context.get("session_id"),
+    )
 
     db.add(
         GuardrailEvent(

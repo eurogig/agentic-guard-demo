@@ -4,11 +4,13 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
+from app.logging_config import configure_logging
 from app.routers import admin_auth, admin_config, admin_prompts, admin_rag, admin_tools, admin_transfer, public_chat
 
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    configure_logging(settings.data_dir)
     app = FastAPI(title="Agentic Guard Demo", version="0.1.0")
 
     app.add_middleware(

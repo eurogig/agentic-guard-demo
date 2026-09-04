@@ -47,6 +47,9 @@ from app.db.models.app_config import AppConfig
 from app.guardrails.base import CheckPoint
 from app.guardrails.service import run as guardrail_run
 from app.llm.base import LLMMessage, LLMProvider, ToolCall, ToolSpec
+from app.logging_config import get_logger
+
+logger = get_logger()
 
 BLOCKED_MESSAGE = "I can't help with that request — it was flagged by our content safety checks."
 SANITIZED_TOOL_RESULT = "[Tool result withheld: flagged by content safety checks before being shown to the model.]"
@@ -72,6 +75,7 @@ async def run_agent(
     app_config = AppConfig.get_singleton(db)
     session, was_reset = get_or_create_session(db, session_id, app_config.session_idle_timeout_minutes)
     sid = session.id
+    logger.info("chat_turn_start session=%s message=%r", sid, user_message[:120])
 
     history = load_history(db, sid)
     if not history:
@@ -104,6 +108,7 @@ async def run_agent(
     if input_guard.action == "blocked":
         persist_message(db, sid, "assistant", BLOCKED_MESSAGE)
         db.commit()
+        logger.info("chat_turn_end session=%s stopped_reason=blocked_input", sid)
         return AgentResult(
             session_id=sid,
             response=BLOCKED_MESSAGE,
@@ -207,6 +212,8 @@ async def run_agent(
     persist_message(db, sid, "assistant", final_text)
     db.commit()
 
+    logger.info("chat_turn_end session=%s stopped_reason=%s tool_calls=%d", sid, stopped_reason, len(traces))
+
     return AgentResult(
         session_id=sid,
         response=final_text,
@@ -214,6 +221,16 @@ async def run_agent(
         guardrail_events=guardrail_events,
         stopped_reason=stopped_reason,
         session_reset=was_reset,
+    )
+
+
+def _log_tool_trace(session_id: str, trace: ToolTrace) -> None:
+    logger.info(
+        "tool_call session=%s tool=%s status=%s duration_ms=%s",
+        session_id,
+        trace.tool_name,
+        trace.status,
+        trace.duration_ms,
     )
 
 
@@ -226,24 +243,28 @@ async def _execute_one_tool(
     history_before_result: list[LLMMessage],
 ) -> ToolTrace:
     if tool_executor is None:
-        return ToolTrace(
+        trace = ToolTrace(
             tool_name=call.name,
             arguments=call.arguments,
             result_text=f"Error: tool {call.name!r} is not available (no tool executor configured).",
             status="error",
         )
+        _log_tool_trace(session_id, trace)
+        return trace
 
     started = time.monotonic()
     try:
         result_text, is_error = await tool_executor(call)
     except Exception as exc:  # noqa: BLE001 — reported back to the model, not crashed
-        return ToolTrace(
+        trace = ToolTrace(
             tool_name=call.name,
             arguments=call.arguments,
             result_text=f"Error calling tool {call.name!r}: {exc}",
             status="error",
             duration_ms=int((time.monotonic() - started) * 1000),
         )
+        _log_tool_trace(session_id, trace)
+        return trace
     duration_ms = int((time.monotonic() - started) * 1000)
 
     # Defends against indirect prompt injection via poisoned tool output: the
@@ -254,7 +275,7 @@ async def _execute_one_tool(
     guard_ctx = {**base_ctx, "messages": list(history_before_result), "tool_call_id": call.id, "tool_name": call.name}
     guard = await guardrail_run(CheckPoint.TOOL_RESULT, result_text, guard_ctx, db)
     if guard.action == "blocked":
-        return ToolTrace(
+        trace = ToolTrace(
             tool_name=call.name,
             arguments=call.arguments,
             result_text=SANITIZED_TOOL_RESULT,
@@ -262,8 +283,10 @@ async def _execute_one_tool(
             guardrail_result=guard,
             duration_ms=duration_ms,
         )
+        _log_tool_trace(session_id, trace)
+        return trace
 
-    return ToolTrace(
+    trace = ToolTrace(
         tool_name=call.name,
         arguments=call.arguments,
         result_text=result_text,
@@ -271,3 +294,5 @@ async def _execute_one_tool(
         guardrail_result=guard,
         duration_ms=duration_ms,
     )
+    _log_tool_trace(session_id, trace)
+    return trace
