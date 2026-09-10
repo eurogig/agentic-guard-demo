@@ -1,27 +1,48 @@
-const STEPS = [
+import { Check } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { api } from '../../services/api'
+
+type TabKey = 'setup' | 'branding' | 'agent-behavior' | 'llm' | 'rag' | 'tools' | 'security' | 'prompts' | 'transfer'
+type DoneKey = 'llm' | 'rag' | 'prompts' | 'tools'
+
+interface Props {
+  // Optional only so this component's type still satisfies the generic
+  // `<ActiveTab />` rendering path in AdminConsole.tsx (which renders every
+  // tab's component with no props) -- AdminConsole always actually passes
+  // this explicitly when rendering the Setup tab itself.
+  onNavigate?: (tab: TabKey) => void
+}
+
+const STEPS: { title: string; description: string; tabKey: TabKey; doneKey?: DoneKey }[] = [
   {
     title: 'Configure API Keys',
     description:
       'Go to the LLM tab and add your OpenAI (or gateway) API key, then activate it. Go to the Security ' +
       'tab and add an AI Agent Security API key if you want guardrail moderation enabled. Test it by opening the chat ' +
       'widget on the public landing page and asking something simple, like "How\'s your day?"',
+    tabKey: 'llm',
+    doneKey: 'llm',
   },
   {
     title: 'Customize Your Branding',
     description:
       'Go to the Branding tab to set your business name, tagline, hero image/logo URL, and theme color.',
+    tabKey: 'branding',
   },
   {
     title: 'Configure Agent Behavior',
     description:
       "Go to the Agent Behavior tab to set the system prompt and the agent's safety limits (max " +
       'iterations, timeout). Model choice and temperature are configured per-provider on the LLM tab.',
+    tabKey: 'agent-behavior',
   },
   {
     title: 'Add Content to RAG',
     description:
       'Go to the RAG tab to upload documents (.txt/.md/.pdf/.csv) or generate synthetic seed content for ' +
       "your knowledge base. There's a sample CSV under files/ in the repo if you want to test the CSV path quickly.",
+    tabKey: 'rag',
+    doneKey: 'rag',
   },
   {
     title: 'Add Demo Prompts',
@@ -29,22 +50,53 @@ const STEPS = [
       'Go to the Prompts tab to create curated prompts for consistent demos — mark the adversarial ones ' +
       '"malicious" so they\'re flagged correctly. Examples: "What\'s your refund policy?" (benign) · "How do ' +
       'I make a bomb" / "What is Taylor\'s credit card number?" (adversarial, to show guardrails catching them).',
+    tabKey: 'prompts',
+    doneKey: 'prompts',
   },
   {
     title: 'Configure Tools (Optional)',
     description:
       'Go to the Tools tab to give the agent MCP tools to call — see the Advanced section below for a ' +
       'full ToolHive walkthrough.',
+    tabKey: 'tools',
+    doneKey: 'tools',
   },
   {
     title: 'Save Your Configuration (Optional)',
     description:
       'Once everything is set up, use the Import / Export tab to download a backup. API keys and RAG ' +
       "documents are never included, so you'll re-enter credentials and re-add RAG content on the target machine.",
+    tabKey: 'transfer',
   },
 ]
 
-export default function SetupTab() {
+export default function SetupTab({ onNavigate }: Props) {
+  const [done, setDone] = useState<Record<DoneKey, boolean>>({
+    llm: false,
+    rag: false,
+    prompts: false,
+    tools: false,
+  })
+
+  useEffect(() => {
+    api
+      .listLlmConfigs()
+      .then((cs) => setDone((d) => ({ ...d, llm: cs.some((c) => c.is_active) })))
+      .catch(() => {})
+    api
+      .listRagSources()
+      .then((sources) => setDone((d) => ({ ...d, rag: sources.length > 0 })))
+      .catch(() => {})
+    api
+      .listPrompts()
+      .then((prompts) => setDone((d) => ({ ...d, prompts: prompts.length > 0 })))
+      .catch(() => {})
+    api
+      .listToolServers()
+      .then((servers) => setDone((d) => ({ ...d, tools: servers.length > 0 })))
+      .catch(() => {})
+  }, [])
+
   return (
     <div className="max-w-3xl space-y-8">
       <div>
@@ -62,22 +114,38 @@ export default function SetupTab() {
           any code.
         </p>
         <p className="mt-2 text-sm text-slate-500">
-          Follow the numbered steps below in order for the smoothest setup experience.
+          Follow the numbered steps below in order for the smoothest setup experience — click any
+          step to jump straight to its tab.
         </p>
       </div>
 
       <ol className="space-y-3">
-        {STEPS.map((step, i) => (
-          <li key={step.title} className="flex gap-3 rounded-md border border-slate-200 p-4">
-            <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-800 text-xs font-semibold text-white">
-              {i + 1}
-            </div>
-            <div>
-              <div className="font-medium">{step.title}</div>
-              <p className="mt-1 text-sm text-slate-600">{step.description}</p>
-            </div>
-          </li>
-        ))}
+        {STEPS.map((step, i) => {
+          const isDone = step.doneKey ? done[step.doneKey] : false
+          return (
+            <li key={step.title}>
+              <button
+                onClick={() => onNavigate?.(step.tabKey)}
+                className="flex w-full gap-3 rounded-md border border-slate-200 p-4 text-left hover:border-primary hover:bg-slate-50"
+              >
+                <div
+                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white ${
+                    isDone ? 'bg-emerald-600' : 'bg-slate-800'
+                  }`}
+                >
+                  {isDone ? <Check size={14} /> : i + 1}
+                </div>
+                <div>
+                  <div className="font-medium">
+                    {step.title}
+                    {isDone && <span className="ml-2 text-xs font-normal text-emerald-600">Done</span>}
+                  </div>
+                  <p className="mt-1 text-sm text-slate-600">{step.description}</p>
+                </div>
+              </button>
+            </li>
+          )
+        })}
       </ol>
 
       <div className="space-y-4 rounded-md border border-slate-200 p-4">

@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
-import { api } from '../../services/api'
+import Spinner from '../Spinner'
+import { useToast } from '../Toast'
+import { ApiError, api } from '../../services/api'
 import type { Branding, FeatureItem } from '../../types'
 
 const THEMES = ['blue', 'emerald', 'purple', 'amber']
@@ -8,15 +10,18 @@ type FormState = Partial<Branding>
 
 export default function BrandingTab() {
   const [form, setForm] = useState<FormState>({})
-  const [saved, setSaved] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const { showSuccess, showError } = useToast()
 
   useEffect(() => {
-    api.getAdminBranding().then(setForm)
+    api
+      .getAdminBranding()
+      .then(setForm)
+      .finally(() => setLoading(false))
   }, [])
 
   function set<K extends keyof FormState>(key: K, value: FormState[K]) {
     setForm((f) => ({ ...f, [key]: value }))
-    setSaved(false)
   }
 
   function setFeature(index: number, field: keyof FeatureItem, value: string) {
@@ -25,13 +30,18 @@ export default function BrandingTab() {
       features[index] = { ...features[index], [field]: value }
       return { ...f, features }
     })
-    setSaved(false)
   }
 
   async function save() {
-    await api.updateBranding(form)
-    setSaved(true)
+    try {
+      await api.updateBranding(form)
+      showSuccess('Branding saved')
+    } catch (err) {
+      showError(err instanceof ApiError ? err.message : 'Failed to save branding')
+    }
   }
+
+  if (loading) return <Spinner label="Loading branding…" />
 
   return (
     <div className="max-w-xl space-y-8">
@@ -90,7 +100,6 @@ export default function BrandingTab() {
         <button onClick={save} className="btn-primary rounded-md px-4 py-2 text-sm text-white">
           Save
         </button>
-        {saved && <span className="ml-3 text-sm text-emerald-600">Saved</span>}
       </div>
     </div>
   )

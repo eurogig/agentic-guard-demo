@@ -1,24 +1,35 @@
 import { useEffect, useState } from 'react'
-import { api } from '../../services/api'
+import Spinner from '../Spinner'
+import { useToast } from '../Toast'
+import { ApiError, api } from '../../services/api'
 import type { AgentBehaviorConfig } from '../../types'
 
 export default function AgentBehaviorTab() {
   const [form, setForm] = useState<Partial<AgentBehaviorConfig>>({})
-  const [saved, setSaved] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const { showSuccess, showError } = useToast()
 
   useEffect(() => {
-    api.getAgentBehavior().then(setForm)
+    api
+      .getAgentBehavior()
+      .then(setForm)
+      .finally(() => setLoading(false))
   }, [])
 
   function set<K extends keyof AgentBehaviorConfig>(key: K, value: AgentBehaviorConfig[K]) {
     setForm((f) => ({ ...f, [key]: value }))
-    setSaved(false)
   }
 
   async function save() {
-    await api.updateAgentBehavior(form)
-    setSaved(true)
+    try {
+      await api.updateAgentBehavior(form)
+      showSuccess('Agent behavior saved')
+    } catch (err) {
+      showError(err instanceof ApiError ? err.message : 'Failed to save agent behavior')
+    }
   }
+
+  if (loading) return <Spinner label="Loading agent behavior…" />
 
   return (
     <div className="max-w-2xl space-y-6">
@@ -71,7 +82,6 @@ export default function AgentBehaviorTab() {
         <button onClick={save} className="btn-primary rounded-md px-4 py-2 text-sm text-white">
           Save
         </button>
-        {saved && <span className="ml-3 text-sm text-emerald-600">Saved</span>}
       </div>
     </div>
   )

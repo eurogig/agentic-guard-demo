@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { CHECKPOINTS, formatCheckpoint } from '../../lib/checkpoints'
-import { api } from '../../services/api'
+import Spinner from '../Spinner'
+import { useToast } from '../Toast'
+import { ApiError, api } from '../../services/api'
 import type { GuardrailConfigOut } from '../../types'
 
 // Display labels only -- the stored provider value ("lakera") is unchanged,
@@ -11,7 +13,7 @@ export default function SecurityTab() {
   const [cfg, setCfg] = useState<GuardrailConfigOut | null>(null)
   const [lakeraKey, setLakeraKey] = useState('')
   const [lakeraProjectId, setLakeraProjectId] = useState('')
-  const [saved, setSaved] = useState(false)
+  const { showSuccess, showError } = useToast()
 
   function refresh() {
     api.getSecurityConfig().then((data) => {
@@ -21,48 +23,47 @@ export default function SecurityTab() {
   }
   useEffect(refresh, [])
 
-  if (!cfg) return null
+  if (!cfg) return <Spinner label="Loading security settings…" />
 
   function setProvider(provider: string) {
     setCfg((c) => (c ? { ...c, provider } : c))
-    setSaved(false)
   }
 
   function setMode(checkpoint: string, mode: string) {
     setCfg((c) => (c ? { ...c, mode_per_checkpoint: { ...c.mode_per_checkpoint, [checkpoint]: mode } } : c))
-    setSaved(false)
   }
 
   function setIdleTimeout(minutes: number) {
     setCfg((c) => (c ? { ...c, session_idle_timeout_minutes: minutes } : c))
-    setSaved(false)
   }
 
   function setRagRelevanceGateEnabled(enabled: boolean) {
     setCfg((c) => (c ? { ...c, rag_relevance_gate_enabled: enabled } : c))
-    setSaved(false)
   }
 
   function setRagRelevanceThreshold(threshold: number) {
     setCfg((c) => (c ? { ...c, rag_relevance_threshold: threshold } : c))
-    setSaved(false)
   }
 
   async function save() {
     if (!cfg) return
-    await api.updateSecurityConfig({
-      provider: cfg.provider,
-      enabled_checkpoints: cfg.enabled_checkpoints,
-      mode_per_checkpoint: cfg.mode_per_checkpoint,
-      lakera_api_key: lakeraKey || undefined,
-      lakera_project_id: lakeraProjectId || undefined,
-      session_idle_timeout_minutes: cfg.session_idle_timeout_minutes,
-      rag_relevance_gate_enabled: cfg.rag_relevance_gate_enabled,
-      rag_relevance_threshold: cfg.rag_relevance_threshold,
-    })
-    setLakeraKey('')
-    setSaved(true)
-    refresh()
+    try {
+      await api.updateSecurityConfig({
+        provider: cfg.provider,
+        enabled_checkpoints: cfg.enabled_checkpoints,
+        mode_per_checkpoint: cfg.mode_per_checkpoint,
+        lakera_api_key: lakeraKey || undefined,
+        lakera_project_id: lakeraProjectId || undefined,
+        session_idle_timeout_minutes: cfg.session_idle_timeout_minutes,
+        rag_relevance_gate_enabled: cfg.rag_relevance_gate_enabled,
+        rag_relevance_threshold: cfg.rag_relevance_threshold,
+      })
+      setLakeraKey('')
+      showSuccess('Security settings saved')
+      refresh()
+    } catch (err) {
+      showError(err instanceof ApiError ? err.message : 'Failed to save security settings')
+    }
   }
 
   return (
@@ -200,7 +201,6 @@ export default function SecurityTab() {
       <button onClick={save} className="btn-primary rounded-md px-4 py-2 text-sm text-white">
         Save
       </button>
-      {saved && <span className="ml-3 text-sm text-emerald-600">Saved</span>}
     </div>
   )
 }
