@@ -18,6 +18,12 @@ list — never `shell=True` or string interpolation — so there's no
 command-injection surface even though `spec.name`/`spec.image`/volume paths
 ultimately originate from admin input (validated further upstream in
 routers/admin_tools.py, but defense in depth here costs nothing).
+
+`launch()` treats `thv run`'s "already exists" error as "already launched"
+and adopts the existing workload's endpoint rather than failing — our DB's
+runtime_handle can go stale relative to what ToolHive actually has running
+(e.g. after a DB reset/reseed), and ToolHive itself is the source of truth
+for what's actually alive.
 """
 
 from __future__ import annotations
@@ -64,8 +70,14 @@ class ToolHiveCliRuntime(ToolRuntime):
             args += spec.args
 
         code, _out, err = await _run(*args)
-        if code != 0:
+        if code != 0 and "already exists" not in err.lower():
             raise ToolHiveError(f"`thv run` failed for {spec.name!r}: {err.strip()}")
+        # code != 0 and "already exists" in err.lower(): our DB's runtime_handle
+        # can go stale relative to what ToolHive actually has running (e.g. the
+        # DB was reset/reseeded, or a prior launch created the workload but
+        # crashed before we recorded it) -- treat "already exists" as "already
+        # launched" and adopt its endpoint, mirroring toolhive_api_runtime.py's
+        # identical handling of HTTP 409 from the same underlying scenario.
 
         return await self._read_endpoint(spec.name)
 

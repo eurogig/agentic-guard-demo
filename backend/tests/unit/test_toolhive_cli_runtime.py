@@ -90,6 +90,27 @@ async def test_launch_raises_on_nonzero_exit(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_launch_adopts_endpoint_when_workload_already_exists(monkeypatch):
+    calls = []
+
+    async def fake_run(*args):
+        calls.append(args)
+        if args[0] == "run":
+            return 1, "", "Error: workload with name 'filesystems' already exists"
+        if args[0] == "status":
+            return 0, json.dumps({"url": _local("127.0.0.1:27310/mcp"), "proxy_mode": "streamable-http"}), ""
+        raise AssertionError(f"unexpected thv subcommand: {args}")
+
+    monkeypatch.setattr("app.mcp_runtime.toolhive_cli_runtime._run", fake_run)
+    runtime = ToolHiveCliRuntime()
+    endpoint = await runtime.launch(ServerSpec(name="filesystems", image="mcp/filesystem:1.0.2"))
+
+    assert endpoint.url == _local("127.0.0.1:27310/mcp")
+    assert endpoint.handle == "filesystems"
+    assert calls[1][0] == "status"  # adopted via status, never retried `run`
+
+
+@pytest.mark.asyncio
 async def test_teardown_calls_rm_and_ignores_not_found(monkeypatch):
     calls = []
 
