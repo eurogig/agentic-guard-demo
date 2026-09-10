@@ -1,6 +1,7 @@
 import { Loader2, Trash2, Upload } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { api } from '../../services/api'
+import { useToast } from '../Toast'
+import { ApiError, api } from '../../services/api'
 import type { RagSource, SeedPackPreview } from '../../types'
 
 // Matches the predecessor demo's real fixed industry list -- "General"
@@ -31,6 +32,7 @@ export default function RagTab() {
   const [busy, setBusy] = useState<BusyState>(null)
   const [preview, setPreview] = useState<SeedPackPreview | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
+  const { showError } = useToast()
 
   function refresh() {
     api.listRagSources().then(setSources)
@@ -73,6 +75,22 @@ export default function RagTab() {
     setPreview(null)
     setTopic('')
     refresh()
+  }
+
+  function deleteSource(s: RagSource) {
+    if (!window.confirm(`Delete "${s.name}"? This can't be undone.`)) return
+    api
+      .deleteRagSource(s.id)
+      .then(refresh)
+      .catch((err) => showError(err instanceof ApiError ? err.message : 'Failed to delete source'))
+  }
+
+  function clearAllSources() {
+    if (!window.confirm(`Delete all ${sources.length} RAG source(s)? This can't be undone.`)) return
+    api
+      .clearRagSources()
+      .then(refresh)
+      .catch((err) => showError(err instanceof ApiError ? err.message : 'Failed to clear sources'))
   }
 
   return (
@@ -159,9 +177,10 @@ export default function RagTab() {
               </div>
             </div>
             <button
-              onClick={() => api.deleteRagSource(s.id).then(refresh)}
+              onClick={() => deleteSource(s)}
               className="text-slate-400 hover:text-red-600"
               aria-label="Delete"
+              title="Delete this source"
             >
               <Trash2 size={16} />
             </button>
@@ -170,10 +189,7 @@ export default function RagTab() {
       </div>
 
       {sources.length > 0 && (
-        <button
-          onClick={() => api.clearRagSources().then(refresh)}
-          className="text-sm text-red-600 underline"
-        >
+        <button onClick={clearAllSources} className="text-sm text-red-600 underline">
           Clear all sources
         </button>
       )}

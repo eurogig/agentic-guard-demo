@@ -18,6 +18,15 @@ export default function ToolsTab() {
   }
   useEffect(refresh, [])
 
+  function remove(s: ToolServer) {
+    if (!window.confirm(`Delete "${s.name}"? This can't be undone.`)) return
+    setError(null)
+    api
+      .deleteToolServer(s.id)
+      .then(refresh)
+      .catch((err) => setError(err instanceof ApiError ? err.message : 'Failed to delete tool server'))
+  }
+
   async function create() {
     setError(null)
     try {
@@ -119,13 +128,15 @@ export default function ToolsTab() {
                   }}
                   className="text-slate-400 hover:text-slate-700"
                   aria-label="Refresh capabilities"
+                  title="Refresh capabilities"
                 >
                   <RefreshCw size={15} />
                 </button>
                 <button
-                  onClick={() => api.deleteToolServer(s.id).then(refresh)}
+                  onClick={() => remove(s)}
                   className="text-slate-400 hover:text-red-600"
                   aria-label="Delete"
+                  title="Delete this tool server"
                 >
                   <Trash2 size={15} />
                 </button>

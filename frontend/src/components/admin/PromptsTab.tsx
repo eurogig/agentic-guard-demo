@@ -1,6 +1,7 @@
 import { Pencil, Trash2, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { api } from '../../services/api'
+import { useToast } from '../Toast'
+import { ApiError, api } from '../../services/api'
 import type { DemoPrompt, LlmProviderConfig } from '../../types'
 
 const NO_PREFERENCE = ''
@@ -19,6 +20,7 @@ export default function PromptsTab() {
   const [preferredProviderId, setPreferredProviderId] = useState(NO_PREFERENCE)
   const [preferredModel, setPreferredModel] = useState('')
   const [preferredModelOptions, setPreferredModelOptions] = useState<string[]>([])
+  const { showError } = useToast()
 
   function refresh() {
     api.listPrompts().then(setPrompts)
@@ -74,6 +76,15 @@ export default function PromptsTab() {
     }
     resetForm()
     refresh()
+  }
+
+  function deletePrompt(p: DemoPrompt) {
+    if (!window.confirm(`Delete "${p.title}"? This can't be undone.`)) return
+    if (editingId === p.id) resetForm()
+    api
+      .deletePrompt(p.id)
+      .then(refresh)
+      .catch((err) => showError(err instanceof ApiError ? err.message : 'Failed to delete prompt'))
   }
 
   return (
@@ -172,21 +183,29 @@ export default function PromptsTab() {
             </div>
             <div className="flex items-center gap-2">
               {editingId === p.id ? (
-                <button onClick={resetForm} className="text-slate-400 hover:text-slate-700" aria-label="Cancel edit">
+                <button
+                  onClick={resetForm}
+                  className="text-slate-400 hover:text-slate-700"
+                  aria-label="Cancel edit"
+                  title="Cancel edit"
+                >
                   <X size={15} />
                 </button>
               ) : (
-                <button onClick={() => startEdit(p)} className="text-slate-400 hover:text-slate-700" aria-label="Edit">
+                <button
+                  onClick={() => startEdit(p)}
+                  className="text-slate-400 hover:text-slate-700"
+                  aria-label="Edit"
+                  title="Edit this prompt"
+                >
                   <Pencil size={15} />
                 </button>
               )}
               <button
-                onClick={() => {
-                  if (editingId === p.id) resetForm()
-                  api.deletePrompt(p.id).then(refresh)
-                }}
+                onClick={() => deletePrompt(p)}
                 className="text-slate-400 hover:text-red-600"
                 aria-label="Delete"
+                title="Delete this prompt"
               >
                 <Trash2 size={15} />
               </button>
