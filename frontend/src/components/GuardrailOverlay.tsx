@@ -14,10 +14,16 @@ interface Props {
 // as-is internally (stored config value, credential scope), this just
 // controls what a user actually sees in the trace.
 function formatProviderName(provider: string): string {
-  return provider === 'lakera' ? 'AI Agent Security' : provider === 'none' ? 'None' : provider
+  if (provider === 'lakera') return 'AI Agent Security'
+  if (provider === 'disabled') return 'Guardrails (demo mode)'
+  if (provider === 'none') return 'None'
+  return provider
 }
 
 function eventSummary(e: GuardrailEvent): { text: string; tone: 'ok' | 'warn' | 'block' } {
+  if (e.action === 'disabled_for_demo') {
+    return { text: 'Switched off for this demo — nothing was screened', tone: 'warn' }
+  }
   if (e.provider === 'none') {
     return { text: 'Guardrails disabled for this checkpoint', tone: 'ok' }
   }
@@ -104,7 +110,9 @@ export default function GuardrailOverlay({ events, toolTraces, answeredByProvide
                       </ul>
                     )}
                     <div className="mt-0.5 text-xs text-slate-400">
-                      {formatProviderName(e.provider)} · {e.mode} mode
+                      {e.action === 'disabled_for_demo'
+                        ? formatProviderName(e.provider)
+                        : `${formatProviderName(e.provider)} · ${e.mode} mode`}
                     </div>
                   </div>
                 </div>

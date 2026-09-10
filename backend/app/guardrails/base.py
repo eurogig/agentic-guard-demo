@@ -28,7 +28,7 @@ class GuardrailResult:
     checkpoint: CheckPoint = CheckPoint.INPUT
     mode: Mode = Mode.MONITOR
     provider: str = "none"
-    action: str = "passed"  # "passed" | "blocked" | "logged_only"
+    action: str = "passed"  # "passed" | "blocked" | "logged_only" | "disabled_for_demo"
 
 
 class GuardrailProvider(ABC):

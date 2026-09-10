@@ -11,6 +11,7 @@ from app.db.models.app_config import AppConfig, Credential
 from app.db.models.auth import AdminUser
 from app.db.models.llm import LlmProviderConfig
 from app.guardrails.factory import get_guardrail_config
+from app.guardrails.service import DEMO_GUARDRAIL_MODES, get_demo_guardrail_mode, set_demo_guardrail_mode
 from app.llm.embedding_model_catalog import STATIC_EMBEDDING_MODEL_CATALOG
 from app.llm.factory import get_llm_provider
 from app.llm.gateway_provider import GatewayProvider
@@ -324,3 +325,23 @@ def update_security_config(
         cfg.rag_relevance_threshold = int(payload["rag_relevance_threshold"])
     db.commit()
     return {"ok": True}
+
+
+@router.get("/security/live")
+def get_security_live(_: AdminUser = Depends(get_current_admin)) -> dict:
+    """The presenter-facing live-demo override — process-memory only, not
+    part of GuardrailConfig, see guardrails/service.py's module docstring
+    for why it's kept deliberately separate from the persisted config.
+    One of "enforce" | "monitor" | "off", or null when no override is
+    active (the real per-checkpoint config from the Security tab applies,
+    unmodified)."""
+    return {"mode": get_demo_guardrail_mode()}
+
+
+@router.put("/security/live")
+def set_security_live(payload: dict, _: AdminUser = Depends(get_current_admin)) -> dict:
+    mode = payload.get("mode")
+    if mode is not None and mode not in DEMO_GUARDRAIL_MODES:
+        raise HTTPException(status_code=400, detail=f"mode must be null or one of {DEMO_GUARDRAIL_MODES}")
+    set_demo_guardrail_mode(mode)
+    return {"mode": get_demo_guardrail_mode()}

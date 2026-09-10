@@ -13,6 +13,8 @@ import type {
   TransferSection,
 } from '../types'
 
+export type DemoGuardrailMode = 'enforce' | 'monitor' | 'off'
+
 class ApiError extends Error {
   status: number
   constructor(status: number, message: string) {
@@ -101,6 +103,16 @@ export const api = {
   getSecurityConfig: () => request<GuardrailConfigOut>('/admin/config/security'),
   updateSecurityConfig: (payload: Record<string, unknown>) =>
     request<{ ok: boolean }>('/admin/config/security', { method: 'PUT', body: JSON.stringify(payload) }),
+  // Presenter-facing live-demo override -- process-memory only on the
+  // backend, separate from the persisted config above. `mode: null` means
+  // no override is active (the Security tab's real per-checkpoint config
+  // applies, unmodified). See guardrails/service.py.
+  getGuardrailsLive: () => request<{ mode: DemoGuardrailMode | null }>('/admin/config/security/live'),
+  setGuardrailsLive: (mode: DemoGuardrailMode) =>
+    request<{ mode: DemoGuardrailMode | null }>('/admin/config/security/live', {
+      method: 'PUT',
+      body: JSON.stringify({ mode }),
+    }),
 
   // --- admin: rag ---
   listRagSources: () => request<RagSource[]>('/admin/rag/sources'),

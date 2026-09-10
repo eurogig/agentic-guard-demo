@@ -1,8 +1,18 @@
-import { AlertTriangle, MessageCircle, RotateCcw, Send, ShieldCheck, X } from 'lucide-react'
+import { AlertTriangle, MessageCircle, RotateCcw, Send, Shield, ShieldAlert, ShieldCheck, ShieldOff, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { api } from '../services/api'
+import { api, type DemoGuardrailMode } from '../services/api'
 import type { ChatResponse, DemoPrompt } from '../types'
 import GuardrailOverlay from './GuardrailOverlay'
+
+function sentWithGuardrailsOff(result: ChatResponse): boolean {
+  return result.guardrail_events.length > 0 && result.guardrail_events.every((e) => e.action === 'disabled_for_demo')
+}
+
+const DEMO_MODE_OPTIONS: { value: DemoGuardrailMode; label: string; hint: string; icon: typeof ShieldCheck }[] = [
+  { value: 'enforce', label: 'Enforce', hint: 'Flagged content is blocked', icon: ShieldCheck },
+  { value: 'monitor', label: 'Monitor', hint: 'Flagged content is logged, not blocked', icon: ShieldAlert },
+  { value: 'off', label: 'Off', hint: 'Nothing is screened at all', icon: ShieldOff },
+]
 
 interface Message {
   role: 'user' | 'assistant' | 'system'
@@ -24,12 +34,51 @@ export default function ChatWidget({ open, onOpenChange }: Props) {
   const [suggestions, setSuggestions] = useState<DemoPrompt[]>([])
   const [overlayFor, setOverlayFor] = useState<ChatResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // isAdmin is only ever true for a presenter who's already logged into
+  // /admin in this same browser -- a real visitor never holds that session
+  // cookie, so this control (and the live-demo override it changes) simply
+  // doesn't exist for them. See guardrails/service.py's module docstring
+  // for the backend half of this. demoMode is kept separate from isAdmin:
+  // null legitimately means "no override active, the Security tab's real
+  // per-checkpoint config applies" -- not "not logged in."
+  const [isAdmin, setIsAdmin] = useState(false)
+  const [demoMode, setDemoMode] = useState<DemoGuardrailMode | null>(null)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const menuRef = useRef<HTMLDivElement>(null)
   const sessionId = useRef<string | null>(sessionStorage.getItem(SESSION_STORAGE_KEY))
   const bottomRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
+    api
+      .me()
+      .then(() => {
+        setIsAdmin(true)
+        return api.getGuardrailsLive()
+      })
+      .then((r) => setDemoMode(r.mode))
+      .catch(() => {}) // not logged in here -- isAdmin stays false, control stays hidden
+  }, [])
+
+  useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages])
+
+  useEffect(() => {
+    if (!menuOpen) return
+    function onClickOutside(e: MouseEvent) {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false)
+    }
+    document.addEventListener('mousedown', onClickOutside)
+    return () => document.removeEventListener('mousedown', onClickOutside)
+  }, [menuOpen])
+
+  function selectDemoMode(mode: DemoGuardrailMode) {
+    setMenuOpen(false)
+    if (mode === demoMode) return
+    const previous = demoMode
+    setDemoMode(mode) // optimistic -- this is a live-demo control, it should feel instant
+    api.setGuardrailsLive(mode).catch(() => setDemoMode(previous))
+  }
 
   useEffect(() => {
     if (!input.trim()) {
@@ -90,10 +139,56 @@ export default function ChatWidget({ open, onOpenChange }: Props) {
   }
 
   return (
-    <div className="fixed right-6 bottom-6 z-40 flex h-[32rem] w-96 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">
-      <div className="btn-primary flex items-center justify-between px-4 py-3 text-white">
-        <span className="font-medium">Ask our assistant</span>
+    <div
+      className={`fixed right-6 bottom-6 z-40 flex h-[32rem] w-96 flex-col overflow-hidden rounded-xl border bg-white shadow-2xl transition-colors ${
+        demoMode === 'off' ? 'border-amber-400' : 'border-slate-200'
+      }`}
+    >
+      <div
+        className={`flex items-center justify-between px-4 py-3 text-white transition-colors ${
+          demoMode === 'off' ? 'bg-amber-600' : 'btn-primary'
+        }`}
+      >
+        <span className="font-medium">
+          Ask our assistant
+          {demoMode === 'off' && <span className="ml-2 text-xs font-normal text-amber-100">(guardrails off)</span>}
+          {demoMode === 'monitor' && <span className="ml-2 text-xs font-normal text-sky-100">(monitor mode)</span>}
+        </span>
         <div className="flex items-center gap-3">
+          {isAdmin && (
+            <div className="relative" ref={menuRef}>
+              <button
+                onClick={() => setMenuOpen((v) => !v)}
+                aria-label="Change guardrail mode for this demo"
+                title={demoMode ? `Guardrails: ${demoMode} — click to change` : 'Guardrails: using configured settings — click to override'}
+                className="text-white/85 hover:text-white"
+              >
+                {demoMode === null && <Shield size={16} />}
+                {demoMode === 'enforce' && <ShieldCheck size={16} />}
+                {demoMode === 'monitor' && <ShieldAlert size={16} />}
+                {demoMode === 'off' && <ShieldOff size={16} />}
+              </button>
+              {menuOpen && (
+                <div className="absolute top-full right-0 z-50 mt-2 w-56 rounded-lg border border-slate-200 bg-white py-1 text-slate-700 shadow-xl">
+                  {DEMO_MODE_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      onClick={() => selectDemoMode(opt.value)}
+                      className={`flex w-full items-start gap-2 px-3 py-2 text-left text-sm hover:bg-slate-50 ${
+                        opt.value === demoMode ? 'bg-slate-50 font-medium' : ''
+                      }`}
+                    >
+                      <opt.icon size={15} className="mt-0.5 shrink-0 text-slate-500" />
+                      <span>
+                        <span className="block">{opt.label}</span>
+                        <span className="block text-xs font-normal text-slate-400">{opt.hint}</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
           <button
             onClick={newConversation}
             aria-label="Start a new conversation"
@@ -129,13 +224,20 @@ export default function ChatWidget({ open, onOpenChange }: Props) {
               >
                 <p className="whitespace-pre-wrap">{m.content}</p>
                 {m.result && (
-                  <button
-                    onClick={() => setOverlayFor(m.result!)}
-                    className="mt-1 flex items-center gap-1 text-xs text-slate-500 underline hover:text-slate-700"
-                  >
-                    <ShieldCheck size={12} />
-                    {m.result.guardrail_events.some((e) => e.flagged) ? 'flagged content — details' : 'view trace'}
-                  </button>
+                  <div className="mt-1 flex items-center gap-2">
+                    <button
+                      onClick={() => setOverlayFor(m.result!)}
+                      className="flex items-center gap-1 text-xs text-slate-500 underline hover:text-slate-700"
+                    >
+                      <ShieldCheck size={12} />
+                      {m.result.guardrail_events.some((e) => e.flagged) ? 'flagged content — details' : 'view trace'}
+                    </button>
+                    {sentWithGuardrailsOff(m.result) && (
+                      <span className="flex items-center gap-1 text-xs text-amber-600">
+                        <ShieldOff size={12} /> guardrails off
+                      </span>
+                    )}
+                  </div>
                 )}
               </div>
             </div>
