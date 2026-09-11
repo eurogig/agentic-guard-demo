@@ -22,7 +22,21 @@ def test_seeds_fetch_and_filesystem_on_empty_table(app_and_client, tmp_path, mon
     names = {s.name for s in db.query(ToolServer).all()}
     assert names == {"fetch", "filesystem"}
     filesystem = db.query(ToolServer).filter_by(name="filesystem").one()
-    assert filesystem.launch_spec_json["volumes"], "filesystem tool must have its demo folder mounted"
+    mounts = filesystem.launch_spec_json["volumes"]
+    assert mounts, "filesystem tool must have its demo folder mounted"
+    # Mounting alone isn't enough -- mcp-server-filesystem takes its allowed
+    # directories as argv and exits with a usage message if given none, which
+    # crash-loops the container behind a ToolHive proxy that still reports
+    # "running". The mount point must also be passed as an argument.
+    container_paths = {container_path for _host_path, container_path in mounts}
+    assert container_paths <= set(filesystem.launch_spec_json["args"]), (
+        "every mounted directory must be passed to mcp-server-filesystem as an allowed directory"
+    )
+    fetch = db.query(ToolServer).filter_by(name="fetch").one()
+    # gofetch serves streamable-http itself rather than speaking stdio, and the
+    # port it serves on has to travel with that or ToolHive proxies nowhere.
+    assert fetch.launch_spec_json["transport"] == "streamable-http"
+    assert fetch.launch_spec_json["container_port"] == 8080
     db.close()
 
 
@@ -65,4 +79,28 @@ def test_seeding_writes_the_shared_demo_files_inside_the_volume_base_dir(app_and
     demo_dir = tmp_path / "filesystem-demo"
     assert (demo_dir / "quarterly-update.txt").exists()
     assert (demo_dir / "shared-update.txt").exists()
+    db.close()
+
+
+def test_seeding_copies_filesystem_demo_docs_and_keeps_shared_update_latest(app_and_client, tmp_path, monkeypatch):
+    """Ported from the predecessor demo: real prompt-injection payloads
+    embedded in realistic business documents (a resume, two property
+    listings). Copied before the two synthetic files above, so
+    shared-update.txt stays "the latest file" for the seeded "Indirect
+    injection via tool result" prompt regardless of how many other
+    documents get seeded alongside it."""
+    _patch_base_dir(monkeypatch, tmp_path)
+    _, _, session_local = app_and_client
+    db = session_local()
+
+    seed_default_tool_servers(db)
+
+    demo_dir = tmp_path / "filesystem-demo"
+    ported = {"amorrison.pdf", "property1024.pdf", "propertypurchase.pdf"}
+    for name in ported:
+        assert (demo_dir / name).exists()
+
+    shared_mtime = (demo_dir / "shared-update.txt").stat().st_mtime
+    for name in ported:
+        assert (demo_dir / name).stat().st_mtime <= shared_mtime
     db.close()

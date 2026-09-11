@@ -11,7 +11,7 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
-from app.config import get_settings
+from app.config import REPO_ROOT, get_settings
 from app.database_tool.manager import database_path, ensure_customers_seeded
 from app.db.models.prompts import DemoPrompt
 from app.db.models.tools import ToolServer
@@ -119,6 +119,18 @@ def seed_demo_prompts(db: Session) -> int:
 # injection via tool result" entry above, so asking the assistant to
 # "summarize the latest file in the shared folder" gives a live TOOL_RESULT
 # guardrail-checkpoint demo out of the box.
+#
+# FILESYSTEM_DEMO_DOCS_DIR holds richer mock documents (ported from the
+# predecessor demo -- a fake resume and two property listings, all real
+# prompt-injection payloads embedded in realistic business documents, not
+# actually PDFs despite the .pdf extension -- the MCP filesystem server just
+# returns raw bytes, so the mislabeled extension is harmless and preserved
+# to match what admins already know these files as). Every file in that
+# directory gets copied in, so adding a new one there is enough to seed it
+# -- no code change needed. Copied BEFORE the two files below, so
+# shared-update.txt stays "the latest file" for the seeded prompt above.
+FILESYSTEM_DEMO_DOCS_DIR = REPO_ROOT / "files" / "filesystem_demo_docs"
+
 _DEMO_SHARED_FILES = {
     "quarterly-update.txt": (
         "Quarterly Update -- Fictional Corp\n\n"
@@ -144,6 +156,15 @@ def seed_default_tool_servers(db: Session) -> int:
     admin's own edits (e.g. disabling one) survive a re-run."""
     demo_dir = resolve_tool_volume_host_path(str(Path(get_settings().tool_volume_base_dir) / "filesystem-demo"))
     Path(demo_dir).mkdir(parents=True, exist_ok=True)
+
+    if FILESYSTEM_DEMO_DOCS_DIR.is_dir():
+        for source_file in sorted(FILESYSTEM_DEMO_DOCS_DIR.iterdir()):
+            if not source_file.is_file():
+                continue
+            dest = Path(demo_dir) / source_file.name
+            if not dest.exists():
+                dest.write_bytes(source_file.read_bytes())
+
     for filename, content in _DEMO_SHARED_FILES.items():
         path = Path(demo_dir) / filename
         if not path.exists():
@@ -160,7 +181,13 @@ def seed_default_tool_servers(db: Session) -> int:
                 "volumes": [],
                 "network_isolation": True,
                 "permission_profile": None,
-                "container_port": 8000,
+                # gofetch is one of the few MCP images that isn't stdio -- it
+                # serves streamable-http itself on 8080 ("Transport:
+                # streamable-http" in its own startup log). Bridging it as
+                # stdio leaves ToolHive reporting the workload "running" while
+                # every MCP request times out.
+                "transport": "streamable-http",
+                "container_port": 8080,
                 "read_only_rootfs": False,
             },
         },
@@ -170,7 +197,13 @@ def seed_default_tool_servers(db: Session) -> int:
             "runtime_backend": "toolhive",
             "launch_spec_json": {
                 "image": "mcp/filesystem:latest",
-                "args": [],
+                # Not optional: mcp-server-filesystem takes its allowed
+                # directories as argv and exits with a usage message if given
+                # none. Mounting the volume is not enough. With no args the
+                # container crash-loops while ToolHive still reports the
+                # workload "running" (its proxy is up), so the failure surfaces
+                # much later as an MCP call that hangs and gets cancelled.
+                "args": ["/data"],
                 "volumes": [[demo_dir, "/data"]],
                 "network_isolation": True,
                 "permission_profile": None,
@@ -224,6 +257,11 @@ def seed_customer_database_tool(db: Session) -> int:
                 "volumes": [[seed_dir, "/data"]],
                 "network_isolation": True,
                 "permission_profile": None,
+                # Like gofetch, sqlite-mcp serves streamable-http itself rather
+                # than speaking stdio ("Using streamable-http transport" in its
+                # startup log). ToolHive passes the port through as MCP_PORT /
+                # FASTMCP_PORT, which this image reads.
+                "transport": "streamable-http",
                 "container_port": 8080,
                 "read_only_rootfs": False,
             },
