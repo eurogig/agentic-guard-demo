@@ -27,10 +27,101 @@ const TABS = [
   { key: 'transfer', label: 'Import / Export', component: TransferTab },
 ] as const
 
+type TabKey = (typeof TABS)[number]['key']
+
+// Purely a rendering/grouping concern for the sidebar -- TABS above stays
+// the single source of truth for key -> {label, component}. Setup and
+// Import/Export are pinned outside any group: neither is a "config domain"
+// so much as an entry/exit point for the whole console.
+const NAV_GROUPS: { heading: string; keys: TabKey[] }[] = [
+  { heading: 'Content', keys: ['branding', 'rag', 'prompts'] },
+  { heading: 'Behavior & Safety', keys: ['agent-behavior', 'security'] },
+  { heading: 'Infrastructure', keys: ['llm', 'tools'] },
+]
+
+interface Badges {
+  llm: boolean
+  rag: boolean
+  prompts: boolean
+  tools: boolean
+  security: boolean
+}
+
+// Only tabs where "configured" is objectively knowable get a dot -- Branding
+// and Agent Behavior always have valid non-empty defaults, so a dot there
+// would be a fake signal rather than a real one.
+const DOT_FOR: Partial<Record<TabKey, keyof Badges>> = {
+  llm: 'llm',
+  rag: 'rag',
+  prompts: 'prompts',
+  tools: 'tools',
+  security: 'security',
+}
+
+function NavButton({
+  tabKey,
+  activeTab,
+  onSelect,
+  badges,
+}: {
+  tabKey: TabKey
+  activeTab: TabKey
+  onSelect: (k: TabKey) => void
+  badges: Badges
+}) {
+  const t = TABS.find((x) => x.key === tabKey)!
+  const dotKey = DOT_FOR[tabKey]
+  const isActive = activeTab === tabKey
+  return (
+    <button
+      onClick={() => onSelect(tabKey)}
+      className={`flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm ${
+        isActive ? 'btn-primary text-white' : 'text-slate-600 hover:bg-slate-100'
+      }`}
+    >
+      <span>{t.label}</span>
+      {dotKey && (
+        <span
+          title={badges[dotKey] ? 'Configured' : 'Not configured yet'}
+          className={`h-2 w-2 shrink-0 rounded-full ${
+            badges[dotKey] ? 'bg-emerald-400' : isActive ? 'bg-white/40' : 'bg-slate-200'
+          }`}
+        />
+      )}
+    </button>
+  )
+}
+
+function NavGroup({
+  heading,
+  keys,
+  activeTab,
+  onSelect,
+  badges,
+}: {
+  heading: string
+  keys: TabKey[]
+  activeTab: TabKey
+  onSelect: (k: TabKey) => void
+  badges: Badges
+}) {
+  return (
+    <div>
+      <h2 className="mb-1 px-3 text-xs font-semibold tracking-wide text-slate-400 uppercase">{heading}</h2>
+      <div className="space-y-1">
+        {keys.map((k) => (
+          <NavButton key={k} tabKey={k} activeTab={activeTab} onSelect={onSelect} badges={badges} />
+        ))}
+      </div>
+    </div>
+  )
+}
+
 export default function AdminConsole() {
   const [authState, setAuthState] = useState<'checking' | 'ok' | 'denied'>('checking')
   const [username, setUsername] = useState('')
-  const [tab, setTab] = useState<(typeof TABS)[number]['key']>('setup')
+  const [tab, setTab] = useState<TabKey>('setup')
+  const [badges, setBadges] = useState<Badges>({ llm: false, rag: false, prompts: false, tools: false, security: false })
   const navigate = useNavigate()
 
   useEffect(() => {
@@ -47,6 +138,32 @@ export default function AdminConsole() {
     if (authState === 'denied') navigate('/admin/login')
   }, [authState, navigate])
 
+  // Refetched on every tab switch too (cheap GETs) so a dot updates right
+  // after e.g. adding the first LLM provider, without needing a full reload.
+  useEffect(() => {
+    if (authState !== 'ok') return
+    api
+      .listLlmConfigs()
+      .then((cs) => setBadges((b) => ({ ...b, llm: cs.some((c) => c.is_active) })))
+      .catch(() => {})
+    api
+      .listRagSources()
+      .then((sources) => setBadges((b) => ({ ...b, rag: sources.length > 0 })))
+      .catch(() => {})
+    api
+      .listPrompts()
+      .then((prompts) => setBadges((b) => ({ ...b, prompts: prompts.length > 0 })))
+      .catch(() => {})
+    api
+      .listToolServers()
+      .then((servers) => setBadges((b) => ({ ...b, tools: servers.length > 0 })))
+      .catch(() => {})
+    api
+      .getSecurityConfig()
+      .then((cfg) => setBadges((b) => ({ ...b, security: cfg.provider !== 'none' })))
+      .catch(() => {})
+  }, [authState, tab])
+
   if (authState !== 'ok') {
     return <div className="flex min-h-screen items-center justify-center text-slate-400">Loading…</div>
   }
@@ -58,18 +175,23 @@ export default function AdminConsole() {
       <div className="flex min-h-screen bg-slate-50">
         <aside className="w-56 shrink-0 border-r border-slate-200 bg-white p-4">
           <h1 className="mb-6 text-sm font-semibold text-slate-400 uppercase">Admin Console</h1>
+
           <nav className="space-y-1">
-            {TABS.map((t) => (
-              <button
-                key={t.key}
-                onClick={() => setTab(t.key)}
-                className={`block w-full rounded-md px-3 py-2 text-left text-sm ${
-                  tab === t.key ? 'btn-primary text-white' : 'text-slate-600 hover:bg-slate-100'
-                }`}
-              >
-                {t.label}
-              </button>
+            <NavButton tabKey="setup" activeTab={tab} onSelect={setTab} badges={badges} />
+          </nav>
+
+          <hr className="my-3 border-slate-100" />
+
+          <nav className="space-y-4">
+            {NAV_GROUPS.map((g) => (
+              <NavGroup key={g.heading} heading={g.heading} keys={g.keys} activeTab={tab} onSelect={setTab} badges={badges} />
             ))}
+          </nav>
+
+          <hr className="my-3 border-slate-100" />
+
+          <nav className="space-y-1">
+            <NavButton tabKey="transfer" activeTab={tab} onSelect={setTab} badges={badges} />
           </nav>
 
           <div className="mt-8 border-t border-slate-100 pt-4 text-xs text-slate-400">
