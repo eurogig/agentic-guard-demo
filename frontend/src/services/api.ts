@@ -9,6 +9,7 @@ import type {
   LlmProviderConfig,
   RagSource,
   SeedPackPreview,
+  TableInfo,
   ToolServer,
   TransferSection,
 } from '../types'
@@ -130,6 +131,17 @@ export const api = {
     request<RagSource>('/admin/rag/store-seed-pack', { method: 'POST', body: JSON.stringify({ topic, content }) }),
   deleteRagSource: (id: number) => request<{ ok: boolean }>(`/admin/rag/sources/${id}`, { method: 'DELETE' }),
   clearRagSources: () => request<{ ok: boolean }>('/admin/rag/sources', { method: 'DELETE' }),
+
+  // --- admin: database (the customers SQL tool -- separate from RAG on purpose) ---
+  listDatabaseTables: () => request<TableInfo[]>('/admin/database/tables'),
+  uploadDatabaseCsv: (file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return request<TableInfo>('/admin/database/upload-csv', { method: 'POST', body: form })
+  },
+  deleteDatabaseTable: (name: string) =>
+    request<{ ok: boolean }>(`/admin/database/tables/${encodeURIComponent(name)}`, { method: 'DELETE' }),
+  resetDatabase: () => request<TableInfo>('/admin/database/reset', { method: 'POST' }),
 
   // --- admin: tools ---
   listToolServers: () => request<ToolServer[]>('/admin/tools'),

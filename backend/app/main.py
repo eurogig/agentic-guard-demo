@@ -5,7 +5,16 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
 from app.logging_config import configure_logging
-from app.routers import admin_auth, admin_config, admin_prompts, admin_rag, admin_tools, admin_transfer, public_chat
+from app.routers import (
+    admin_auth,
+    admin_config,
+    admin_database,
+    admin_prompts,
+    admin_rag,
+    admin_tools,
+    admin_transfer,
+    public_chat,
+)
 
 
 def create_app() -> FastAPI:
@@ -25,6 +34,7 @@ def create_app() -> FastAPI:
     app.include_router(admin_auth.router)
     app.include_router(admin_config.router)
     app.include_router(admin_rag.router)
+    app.include_router(admin_database.router)
     app.include_router(admin_tools.router)
     app.include_router(admin_prompts.router)
     app.include_router(admin_transfer.router)

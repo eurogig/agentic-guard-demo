@@ -98,8 +98,12 @@ export interface RagSource {
   content_type: string | null
   chunks_count: number
   scan_status: string
-  row_count: number | null
   created_at: string
+}
+
+export interface TableInfo {
+  name: string
+  row_count: number
 }
 
 export interface SeedPackPreview {

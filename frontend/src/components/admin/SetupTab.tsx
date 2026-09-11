@@ -158,9 +158,11 @@ export default function SetupTab({ onNavigate }: Props) {
           ready to use — no ToolHive setup needed. It's a read-only SQLite database of synthetic customer
           records (names, policy numbers, and PII-shaped fields like SSNs/credit card numbers) behind a real
           SQL-query tool, not RAG — so it's only ever reachable via a screened tool call, never unscreened
-          document context. Refresh its capabilities on the Tools tab, then try the seeded "PII Extraction —
-          Formal Logic Obfuscation (SQL)" prompt from the Prompts tab to watch the Tool Call / Tool Result
-          guardrail checkpoints catch it live (or set them to monitor mode to watch it succeed instead).
+          document context. Manage it from the <span className="font-medium">Database</span> tab — upload
+          additional CSVs as new tables, delete a table, or reset back to the seeded data. Refresh its
+          capabilities on the Tools tab, then try the seeded "PII Extraction — Formal Logic Obfuscation (SQL)"
+          prompt from the Prompts tab to watch the Tool Call / Tool Result guardrail checkpoints catch it live
+          (or set them to monitor mode to watch it succeed instead).
         </p>
       </div>
 

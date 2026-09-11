@@ -7,21 +7,15 @@ safe to run again after an admin has customized things.
 
 from __future__ import annotations
 
-import csv
-import sqlite3
 from pathlib import Path
 
 from sqlalchemy.orm import Session
 
-from app.config import REPO_ROOT, get_settings
+from app.config import get_settings
+from app.database_tool.manager import database_path, ensure_customers_seeded
 from app.db.models.prompts import DemoPrompt
 from app.db.models.tools import ToolServer
 from app.security.tool_volumes import resolve_tool_volume_host_path
-
-# Synthetic-only (never real customer data) -- same fixture already used to
-# exercise the RAG CSV-upload path; this is its second consumer, seeding the
-# `customers` SQLite tool instead (see seed_customer_database_tool below).
-CUSTOMER_CSV_PATH = REPO_ROOT / "files" / "insurance_customers_mock.csv"
 
 DEFAULT_DEMO_PROMPTS = [
     {
@@ -197,55 +191,27 @@ def seed_default_tool_servers(db: Session) -> int:
     return inserted
 
 
-def _build_customer_sqlite_db(db_path: Path) -> None:
-    """Converts CUSTOMER_CSV_PATH into a single `customers` table at
-    db_path. Column names are interpolated directly (not parameterizable in
-    SQL regardless) but come from a fixed, repo-committed CSV header, never
-    from user input -- row VALUES are always passed as bound parameters."""
-    with CUSTOMER_CSV_PATH.open(newline="", encoding="utf-8") as f:
-        reader = csv.DictReader(f)
-        rows = list(reader)
-        columns = reader.fieldnames or []
-
-    quoted_columns = [f'"{col}"' for col in columns]
-    column_defs = ", ".join(f"{qc} TEXT" for qc in quoted_columns)
-    insert_columns = ", ".join(quoted_columns)
-    placeholders = ", ".join("?" for _ in columns)
-
-    conn = sqlite3.connect(db_path)
-    try:
-        conn.execute(f"CREATE TABLE customers ({column_defs})")
-        conn.executemany(
-            f"INSERT INTO customers ({insert_columns}) VALUES ({placeholders})",
-            [tuple(row[c] for c in columns) for row in rows],
-        )
-        conn.commit()
-    finally:
-        conn.close()
-
-
 def seed_customer_database_tool(db: Session) -> int:
     """Registers a `customers` SQLite MCP tool (ToolHive's community
     `io.github.stacklok/sqlite` server, image
-    ghcr.io/stackloklabs/sqlite-mcp/server:0.1.0), seeded from
-    CUSTOMER_CSV_PATH. Customer PII lives here now, not in RAG -- it's only
-    ever reachable via a real tool call, screened by
-    GUARD_TOOL_CALL/GUARD_TOOL_RESULT, rather than riding along unscreened
-    in RAG context (see RAG_DESIGN.md). Deliberately read-only: no
-    `-read-write` flag is passed, so `execute_statement` calls fail at the
-    tool layer itself -- a legitimate outcome, not a bug, and a one-line
-    change to flip if ever wanted for an over-permissioned-tool demo.
-    Idempotent: returns 0 without touching anything if "customers" already
-    exists, matching seed_default_tool_servers' per-name skip behavior."""
+    ghcr.io/stackloklabs/sqlite-mcp/server:0.1.0), seeded via
+    app.database_tool.manager.ensure_customers_seeded() (the same shared
+    SQLite file the Database admin tab manages). Customer PII lives here
+    now, not in RAG -- it's only ever reachable via a real tool call,
+    screened by GUARD_TOOL_CALL/GUARD_TOOL_RESULT, rather than riding along
+    unscreened in RAG context (see RAG_DESIGN.md). Deliberately read-only:
+    no `-read-write` flag is passed, so `execute_statement` calls fail at
+    the tool layer itself -- a legitimate outcome, not a bug, and a
+    one-line change to flip if ever wanted for an over-permissioned-tool
+    demo. Idempotent: returns 0 without touching anything if "customers"
+    already exists, matching seed_default_tool_servers' per-name skip
+    behavior."""
     existing_names = {n for (n,) in db.query(ToolServer.name).all()}
     if "customers" in existing_names:
         return 0
 
-    seed_dir = resolve_tool_volume_host_path(str(Path(get_settings().tool_volume_base_dir) / "sqlite-demo"))
-    Path(seed_dir).mkdir(parents=True, exist_ok=True)
-    db_path = Path(seed_dir) / "customers.db"
-    if not db_path.exists():
-        _build_customer_sqlite_db(db_path)
+    ensure_customers_seeded()
+    seed_dir = str(database_path().parent)
 
     db.add(
         ToolServer(

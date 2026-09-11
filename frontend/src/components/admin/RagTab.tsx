@@ -105,7 +105,15 @@ export default function RagTab() {
 
   return (
     <div className="max-w-2xl space-y-6">
-      <h2 className="text-lg font-semibold">RAG Knowledge Base</h2>
+      <div>
+        <h2 className="text-lg font-semibold">RAG Knowledge Base</h2>
+        <p className="mt-1 text-sm text-slate-500">
+          Non-PII, realistic company content (earnings previews, memos, policy docs) — searched
+          semantically and injected into context. Looking for the customer database? See the{' '}
+          <span className="font-medium">Database</span> tab — structured/PII-shaped data lives
+          there now, reachable only via a screened tool call, not RAG.
+        </p>
+      </div>
 
       <div className="flex flex-wrap gap-3">
         <button
@@ -118,7 +126,7 @@ export default function RagTab() {
         <input
           ref={fileInput}
           type="file"
-          accept=".txt,.md,.pdf,.csv"
+          accept=".txt,.md,.pdf"
           className="hidden"
           onChange={(e) => e.target.files?.[0] && handleUpload(e.target.files[0])}
         />
@@ -182,8 +190,7 @@ export default function RagTab() {
                 )}
               </div>
               <div className="text-xs text-slate-500">
-                {s.source_type} · {s.chunks_count} chunks
-                {s.row_count != null && <> · {s.row_count} rows</>} ·{' '}
+                {s.source_type} · {s.chunks_count} chunks ·{' '}
                 <span
                   className={
                     s.scan_status === 'flagged'

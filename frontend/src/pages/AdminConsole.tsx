@@ -6,6 +6,7 @@ import { ToastProvider } from '../components/Toast'
 import AgentBehaviorTab from '../components/admin/AgentBehaviorTab'
 import BrandingTab from '../components/admin/BrandingTab'
 import ChangePasswordForm from '../components/admin/ChangePasswordForm'
+import DatabaseTab from '../components/admin/DatabaseTab'
 import LlmTab from '../components/admin/LlmTab'
 import PromptsTab from '../components/admin/PromptsTab'
 import RagTab from '../components/admin/RagTab'
@@ -21,6 +22,7 @@ const TABS = [
   { key: 'agent-behavior', label: 'Agent Behavior', component: AgentBehaviorTab },
   { key: 'llm', label: 'LLM', component: LlmTab },
   { key: 'rag', label: 'RAG', component: RagTab },
+  { key: 'database', label: 'Database', component: DatabaseTab },
   { key: 'tools', label: 'Tools', component: ToolsTab },
   { key: 'security', label: 'Security', component: SecurityTab },
   { key: 'prompts', label: 'Prompts', component: PromptsTab },
@@ -34,7 +36,7 @@ type TabKey = (typeof TABS)[number]['key']
 // Import/Export are pinned outside any group: neither is a "config domain"
 // so much as an entry/exit point for the whole console.
 const NAV_GROUPS: { heading: string; keys: TabKey[] }[] = [
-  { heading: 'Content', keys: ['branding', 'rag', 'prompts'] },
+  { heading: 'Content', keys: ['branding', 'rag', 'database', 'prompts'] },
   { heading: 'Behavior & Safety', keys: ['agent-behavior', 'security'] },
   { heading: 'Infrastructure', keys: ['llm', 'tools'] },
 ]
