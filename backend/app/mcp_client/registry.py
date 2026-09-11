@@ -43,15 +43,50 @@ def _server_spec_from_row(server: ToolServer) -> ServerSpec:
         volumes=volumes,
         network_isolation=spec.get("network_isolation", True),
         permission_profile=spec.get("permission_profile"),
+        # How the *image* speaks MCP (almost always stdio), which is a
+        # different thing from ToolServer.transport -- that one records how
+        # *we* reach the proxy ToolHive puts in front of it.
+        transport=spec.get("transport", "stdio"),
         container_port=spec.get("container_port", 8000),
         read_only_rootfs=spec.get("read_only_rootfs", False),
     )
 
 
+def _record_endpoint(db: Session, server: ToolServer, endpoint: RuntimeEndpoint) -> None:
+    """Persists `endpoint` onto `server`, committing only when something
+    actually moved (this runs on every tool call)."""
+    if (server.runtime_handle, server.live_endpoint, server.transport) == (
+        endpoint.handle,
+        endpoint.url,
+        endpoint.transport,
+    ):
+        return
+    if server.live_endpoint and server.live_endpoint != endpoint.url:
+        logger.info(
+            "tool_endpoint_moved server=%s from=%s to=%s",
+            server.name,
+            server.live_endpoint,
+            endpoint.url,
+        )
+    server.runtime_handle = endpoint.handle
+    server.live_endpoint = endpoint.url
+    server.transport = endpoint.transport
+    db.commit()
+
+
 async def ensure_launched(db: Session, server: ToolServer) -> RuntimeEndpoint:
-    """Returns a live endpoint for `server`, launching it via the
-    configured runtime backend if it isn't already running (or reusing the
-    previously recorded endpoint if it still reports "running")."""
+    """Returns a live endpoint for `server`, launching it via the configured
+    runtime backend if it isn't already running.
+
+    The recorded `live_endpoint` is a cache, never the answer: it is only
+    trusted for backends that can't tell us where a workload is right now
+    (`resolve_endpoint` returning None). ToolHive can, and must be asked --
+    it assigns a *fresh random proxy port* every time a workload is created,
+    so the URL we stored at launch time goes stale on any restart or recreate
+    while `status()` still cheerfully reports "running". Trusting the stored
+    URL there sends every tool call to a port nothing is listening on, which
+    surfaces as a connection that hangs until it's cancelled rather than as
+    anything that names the real problem."""
     if server.runtime_backend == "external":
         if not server.allowed_endpoint:
             raise ToolNotFoundError(f"Tool server {server.name!r} has runtime_backend='external' but no endpoint")
@@ -59,15 +94,15 @@ async def ensure_launched(db: Session, server: ToolServer) -> RuntimeEndpoint:
 
     runtime = get_tool_runtime(server.runtime_backend)
     if server.runtime_handle:
-        current_status = await runtime.status(server.runtime_handle)
-        if current_status == "running" and server.live_endpoint:
+        current = await runtime.resolve_endpoint(server.runtime_handle)
+        if current is not None:
+            _record_endpoint(db, server, current)
+            return current
+        if server.live_endpoint and await runtime.status(server.runtime_handle) == "running":
             return RuntimeEndpoint(url=server.live_endpoint, transport=server.transport, handle=server.runtime_handle)
 
     endpoint = await runtime.launch(_server_spec_from_row(server))
-    server.runtime_handle = endpoint.handle
-    server.live_endpoint = endpoint.url
-    server.transport = endpoint.transport
-    db.commit()
+    _record_endpoint(db, server, endpoint)
     return endpoint
 
 

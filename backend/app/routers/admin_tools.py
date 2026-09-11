@@ -25,7 +25,44 @@ def _validate_volume_host_path(host_path: str) -> str:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-def _to_out(db: Session, server: ToolServer) -> ToolServerOut:
+async def _live_endpoint_for_display(server: ToolServer) -> str | None:
+    """What the Tools tab shows as the server's endpoint.
+
+    Asks the runtime rather than reporting the stored `live_endpoint`, which
+    is a cache that ToolHive invalidates constantly -- it assigns a fresh
+    random proxy port on every recreate, so a workload restarted outside this
+    app leaves the stored URL pointing at nothing. Showing an admin a URL that
+    disagrees with `thv list` makes the tab actively misleading exactly when
+    they're using it to debug a tool that won't connect.
+
+    Read-only on purpose: `ensure_launched()` owns writing the endpoint back,
+    and a GET shouldn't mutate. A backend that can't resolve (the ABC default)
+    falls back to the recorded value; None means "not running right now".
+    """
+    if server.runtime_backend == "external":
+        return server.allowed_endpoint
+    if not server.runtime_handle:
+        return server.live_endpoint
+    resolved = await get_tool_runtime(server.runtime_backend).resolve_endpoint(server.runtime_handle)
+    if resolved is not None:
+        return resolved.url
+    if await get_tool_runtime(server.runtime_backend).status(server.runtime_handle) == "running":
+        return server.live_endpoint
+    return None
+
+
+async def _to_out_live(db: Session, server: ToolServer) -> ToolServerOut:
+    """`_to_out` with the endpoint resolved from the runtime instead of the DB.
+    Used where an admin is looking at (or acting on) a launched workload; the
+    plain sync `_to_out` is enough right after a create, when there's no
+    workload to resolve yet."""
+    return _to_out(db, server, live_endpoint=await _live_endpoint_for_display(server))
+
+
+_USE_STORED_ENDPOINT = object()  # distinct from None, which means "resolved: nothing running"
+
+
+def _to_out(db: Session, server: ToolServer, live_endpoint: object = _USE_STORED_ENDPOINT) -> ToolServerOut:
     caps = db.query(ToolCapability).filter_by(tool_server_id=server.id).all()
     if server.runtime_backend == "external":
         isolation_level = "External: pre-existing endpoint, not launched/sandboxed by this app"
@@ -38,7 +75,7 @@ def _to_out(db: Session, server: ToolServer) -> ToolServerOut:
         runtime_backend=server.runtime_backend,
         enabled=server.enabled,
         isolation_level=isolation_level,
-        live_endpoint=server.live_endpoint,
+        live_endpoint=server.live_endpoint if live_endpoint is _USE_STORED_ENDPOINT else live_endpoint,
         capabilities=[
             ToolCapabilityOut(tool_name=c.tool_name, description=c.description, input_schema_json=c.input_schema_json)
             for c in caps
@@ -48,8 +85,8 @@ def _to_out(db: Session, server: ToolServer) -> ToolServerOut:
 
 
 @router.get("", response_model=list[ToolServerOut])
-def list_tool_servers(db: Session = Depends(get_db)):
-    return [_to_out(db, s) for s in db.query(ToolServer).all()]
+async def list_tool_servers(db: Session = Depends(get_db)):
+    return [await _to_out_live(db, s) for s in db.query(ToolServer).all()]
 
 
 @router.post("", response_model=ToolServerOut)
@@ -110,7 +147,7 @@ async def refresh_capabilities(server_id: int, db: Session = Depends(get_db)):
         # shown to an admin -- surface as a clean 502, not an opaque 500
         # with the real cause silently swallowed.
         raise HTTPException(status_code=502, detail=str(exc)) from exc
-    return _to_out(db, server)
+    return await _to_out_live(db, server)
 
 
 @router.put("/{server_id}/enabled")
