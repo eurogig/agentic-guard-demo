@@ -111,6 +111,72 @@ async def test_launch_adopts_endpoint_when_workload_already_exists(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_launch_polls_past_a_transient_starting_status(monkeypatch):
+    """Real observed race: a freshly launched workload (especially one whose
+    image needs a first-time pull) can report status="starting" with no URL
+    for a real stretch of wall-clock time before it's ready."""
+    import app.mcp_runtime.toolhive_cli_runtime as cli_runtime_module
+
+    monkeypatch.setattr(cli_runtime_module, "_POLL_DELAY_SECONDS", 0)
+    status_calls = 0
+
+    async def fake_run(*args):
+        nonlocal status_calls
+        if args[0] == "run":
+            return 0, "", ""
+        status_calls += 1
+        if status_calls < 3:
+            return 0, json.dumps({"status": "starting"}), ""
+        return 0, json.dumps({"url": _local("127.0.0.1:9999/mcp"), "proxy_mode": "streamable-http"}), ""
+
+    monkeypatch.setattr(cli_runtime_module, "_run", fake_run)
+    runtime = ToolHiveCliRuntime()
+    endpoint = await runtime.launch(ServerSpec(name="customers", image="img"))
+
+    assert endpoint.url == _local("127.0.0.1:9999/mcp")
+    assert status_calls == 3
+
+
+@pytest.mark.asyncio
+async def test_launch_raises_if_endpoint_never_appears(monkeypatch):
+    import app.mcp_runtime.toolhive_cli_runtime as cli_runtime_module
+
+    monkeypatch.setattr(cli_runtime_module, "_POLL_DELAY_SECONDS", 0)
+    monkeypatch.setattr(cli_runtime_module, "_POLL_ATTEMPTS", 2)
+
+    async def fake_run(*args):
+        if args[0] == "run":
+            return 0, "", ""
+        return 0, json.dumps({"status": "starting"}), ""
+
+    monkeypatch.setattr(cli_runtime_module, "_run", fake_run)
+    runtime = ToolHiveCliRuntime()
+    with pytest.raises(ToolHiveError, match="never reported an endpoint URL"):
+        await runtime.launch(ServerSpec(name="customers", image="img"))
+
+
+@pytest.mark.asyncio
+async def test_launch_raises_immediately_on_error_status(monkeypatch):
+    import app.mcp_runtime.toolhive_cli_runtime as cli_runtime_module
+
+    monkeypatch.setattr(cli_runtime_module, "_POLL_DELAY_SECONDS", 0)
+    status_calls = 0
+
+    async def fake_run(*args):
+        nonlocal status_calls
+        if args[0] == "run":
+            return 0, "", ""
+        status_calls += 1
+        return 0, json.dumps({"status": "error"}), ""
+
+    monkeypatch.setattr(cli_runtime_module, "_run", fake_run)
+    runtime = ToolHiveCliRuntime()
+    with pytest.raises(ToolHiveError, match="failed to start"):
+        await runtime.launch(ServerSpec(name="customers", image="img"))
+    assert status_calls == 1  # no need to keep polling once ToolHive itself reports error
+
+
+@pytest.mark.asyncio
 async def test_teardown_calls_rm_and_ignores_not_found(monkeypatch):
     calls = []
 

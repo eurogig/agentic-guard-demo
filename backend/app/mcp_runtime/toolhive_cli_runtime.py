@@ -24,6 +24,12 @@ and adopts the existing workload's endpoint rather than failing — our DB's
 runtime_handle can go stale relative to what ToolHive actually has running
 (e.g. after a DB reset/reseed), and ToolHive itself is the source of truth
 for what's actually alive.
+
+`_read_endpoint()` polls rather than checking status once -- a freshly
+launched workload (especially one whose image needs a first-time pull) can
+report status="starting" with no URL yet for a real, observed stretch of
+wall-clock time. Mirrors toolhive_api_runtime.py's `_wait_for_endpoint()`,
+which already handles the identical race for the HTTP-API backend.
 """
 
 from __future__ import annotations
@@ -37,6 +43,8 @@ _PROXY_MODE_TO_TRANSPORT = {
     "streamable-http": "streamable_http",
     "sse": "sse",
 }
+_POLL_ATTEMPTS = 30
+_POLL_DELAY_SECONDS = 0.5
 
 
 class ToolHiveError(RuntimeError):
@@ -82,16 +90,23 @@ class ToolHiveCliRuntime(ToolRuntime):
         return await self._read_endpoint(spec.name)
 
     async def _read_endpoint(self, name: str) -> RuntimeEndpoint:
-        code, out, err = await _run("status", name, "--format", "json")
-        if code != 0:
-            raise ToolHiveError(f"`thv status` failed for {name!r}: {err.strip()}")
-        data = json.loads(out)
-        proxy_mode = data.get("proxy_mode") or data.get("transport") or "streamable-http"
-        transport = _PROXY_MODE_TO_TRANSPORT.get(proxy_mode, "streamable_http")
-        url = data.get("url") or ""
-        if not url:
-            raise ToolHiveError(f"ToolHive workload {name!r} has no endpoint URL yet (status: {data.get('status')})")
-        return RuntimeEndpoint(url=url, transport=transport, handle=name)
+        last_status = "unknown"
+        for attempt in range(_POLL_ATTEMPTS):
+            code, out, err = await _run("status", name, "--format", "json")
+            if code != 0:
+                raise ToolHiveError(f"`thv status` failed for {name!r}: {err.strip()}")
+            data = json.loads(out)
+            last_status = data.get("status") or "unknown"
+            url = data.get("url") or ""
+            if url:
+                proxy_mode = data.get("proxy_mode") or data.get("transport") or "streamable-http"
+                transport = _PROXY_MODE_TO_TRANSPORT.get(proxy_mode, "streamable_http")
+                return RuntimeEndpoint(url=url, transport=transport, handle=name)
+            if last_status == "error":
+                raise ToolHiveError(f"ToolHive workload {name!r} failed to start (status: error)")
+            if attempt < _POLL_ATTEMPTS - 1:
+                await asyncio.sleep(_POLL_DELAY_SECONDS)
+        raise ToolHiveError(f"ToolHive workload {name!r} never reported an endpoint URL (last status: {last_status})")
 
     async def teardown(self, handle: str) -> None:
         code, _out, err = await _run("rm", handle)
