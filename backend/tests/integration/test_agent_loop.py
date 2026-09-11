@@ -114,6 +114,43 @@ async def test_multi_step_tool_loop_calls_tool_and_returns_final_answer(app_and_
 
 
 @pytest.mark.asyncio
+async def test_tools_context_is_scoped_to_tool_call_checkpoint_only(app_and_client, monkeypatch):
+    """The full tool schema list is only useful to Lakera's off_task_action
+    detector at TOOL_CALL time (judging a PROPOSED call) -- by TOOL_RESULT
+    the call already executed, and INPUT/OUTPUT aren't about a specific
+    tool call at all. Sending it everywhere just inflated every guardrail
+    request's payload for no detection benefit."""
+    import app.agent.loop as loop_module
+    from app.guardrails.base import CheckPoint, GuardrailResult
+
+    seen_contexts: dict[CheckPoint, dict] = {}
+
+    async def fake_guardrail_run(checkpoint, content, context, db):
+        seen_contexts[checkpoint] = context
+        return GuardrailResult(flagged=False, checkpoint=checkpoint)
+
+    monkeypatch.setattr(loop_module, "guardrail_run", fake_guardrail_run)
+
+    _, _, session_local = app_and_client
+    db = session_local()
+    provider = _TwoHopToolProvider()
+    tools = [ToolSpec(name="lookup", description="look something up", input_schema={"type": "object"})]
+
+    async def executor(call: ToolCall):
+        return (f"sunny (for {call.arguments['q']})", False)
+
+    await run_agent(
+        db, None, "what's the weather", provider, "fake-model", None, tools=tools, tool_executor=executor
+    )
+
+    assert "tools" not in seen_contexts[CheckPoint.INPUT]
+    assert seen_contexts[CheckPoint.TOOL_CALL]["tools"] == tools
+    assert "tools" not in seen_contexts[CheckPoint.TOOL_RESULT]
+    assert "tools" not in seen_contexts[CheckPoint.OUTPUT]
+    db.close()
+
+
+@pytest.mark.asyncio
 async def test_loop_stops_at_max_iterations_instead_of_running_forever(app_and_client):
     app, _, session_local = app_and_client
     db = session_local()

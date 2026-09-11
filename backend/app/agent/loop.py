@@ -93,7 +93,17 @@ async def run_agent(
         return [history[0], LLMMessage(role="system", content=rag_context), *history[1:]]
 
     guardrail_events = []
-    base_ctx = {"session_id": sid, "tools": tools}
+    # "tools" (the full tool schema list) is deliberately NOT in base_ctx --
+    # LakeraProvider forwards it verbatim as payload["tools"] on every check
+    # that receives it, and it's only actually load-bearing for TOOL_CALL's
+    # off_task_action detector (judging whether a PROPOSED call fits the
+    # declared capabilities). By TOOL_RESULT time the call already executed
+    # -- there's nothing left to prevent by re-judging "was this off-task" --
+    # and INPUT/OUTPUT aren't about a specific tool call at all. Sending it
+    # everywhere just inflated every guardrail request's payload/latency for
+    # no detection benefit. See CheckPoint.TOOL_CALL below for the one place
+    # it's added back in.
+    base_ctx = {"session_id": sid}
 
     # GUARD_INPUT — `history` here is everything BEFORE the new user
     # message, satisfying the invariant.
@@ -146,7 +156,7 @@ async def run_agent(
         tool_call_guard = await guardrail_run(
             CheckPoint.TOOL_CALL,
             call_summary,
-            {**base_ctx, "messages": list(history), "tool_calls": response.tool_calls},
+            {**base_ctx, "messages": list(history), "tool_calls": response.tool_calls, "tools": tools},
             db,
         )
         guardrail_events.append(tool_call_guard)
