@@ -113,3 +113,36 @@ def test_refresh_surfaces_a_connection_failure_instead_of_swallowing_it(admin_cl
     resp = admin_client.post(f"/api/admin/tools/{created['id']}/refresh")
     assert resp.status_code == 502
     assert "127.0.0.1:9999" in resp.json()["detail"]
+
+
+def test_refresh_populates_last_scanned_at(admin_client, monkeypatch):
+    """last_scanned_at is the "descriptions have been screened by
+    TOOL_DEFINITION" signal shown as a badge on the Tools tab -- None before
+    any refresh, populated once one succeeds."""
+    import app.routers.admin_tools as admin_tools_module
+    from app.db.models.tools import ToolCapability
+
+    created = admin_client.post(
+        "/api/admin/tools",
+        json={
+            "name": "scan-test-tool",
+            "runtime_backend": "external",
+            "transport": "streamable_http",
+            "allowed_endpoint": _url("127.0.0.1:9999/mcp"),
+        },
+    ).json()
+    assert created["last_scanned_at"] is None
+
+    async def fake_discover_capabilities(db, server):
+        db.add(
+            ToolCapability(
+                tool_server_id=server.id, tool_name="lookup", description="looks things up", input_schema_json={}
+            )
+        )
+        db.commit()
+
+    monkeypatch.setattr(admin_tools_module, "discover_capabilities", fake_discover_capabilities)
+
+    resp = admin_client.post(f"/api/admin/tools/{created['id']}/refresh")
+    assert resp.status_code == 200
+    assert resp.json()["last_scanned_at"] is not None

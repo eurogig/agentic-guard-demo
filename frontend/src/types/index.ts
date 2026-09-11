@@ -128,6 +128,7 @@ export interface ToolServer {
   isolation_level: string
   live_endpoint: string | null
   capabilities: ToolCapability[]
+  last_scanned_at: string | null
 }
 
 export const TRANSFER_SECTIONS = [

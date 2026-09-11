@@ -43,6 +43,7 @@ def _to_out(db: Session, server: ToolServer) -> ToolServerOut:
             ToolCapabilityOut(tool_name=c.tool_name, description=c.description, input_schema_json=c.input_schema_json)
             for c in caps
         ],
+        last_scanned_at=max((c.last_discovered_at for c in caps), default=None),
     )
 
 

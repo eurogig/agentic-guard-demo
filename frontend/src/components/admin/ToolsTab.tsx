@@ -1,9 +1,24 @@
-import { RefreshCw, Trash2 } from 'lucide-react'
+import { RefreshCw, ShieldCheck, ShieldOff, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { ApiError, api } from '../../services/api'
 import type { ToolServer } from '../../types'
 
 const BACKENDS = ['toolhive', 'docker', 'external']
+
+// last_scanned_at reflects when TOOL_DEFINITION last screened every
+// capability's name/description (discover_capabilities() replaces the
+// whole set on each refresh, so one timestamp covers all of them) --
+// surfaced here so "have these descriptions actually been checked" is a
+// glance, not a question.
+function formatScannedAt(iso: string | null): string {
+  if (!iso) return 'Not scanned yet — click refresh'
+  const minutes = Math.round((Date.now() - new Date(iso).getTime()) / 60000)
+  if (minutes < 1) return 'Descriptions scanned just now'
+  if (minutes < 60) return `Descriptions scanned ${minutes}m ago`
+  const hours = Math.round(minutes / 60)
+  if (hours < 24) return `Descriptions scanned ${hours}h ago`
+  return `Descriptions scanned ${Math.round(hours / 24)}d ago`
+}
 
 export default function ToolsTab() {
   const [servers, setServers] = useState<ToolServer[]>([])
@@ -159,6 +174,15 @@ export default function ToolsTab() {
               }`}
             >
               {s.isolation_level}
+            </div>
+            <div
+              className={`mt-1 flex items-center gap-1 text-xs ${
+                s.last_scanned_at ? 'text-emerald-600' : 'text-slate-400'
+              }`}
+              title="TOOL_DEFINITION screens every capability's name/description at discovery time; a blocked one never appears in the list below at all"
+            >
+              {s.last_scanned_at ? <ShieldCheck size={12} /> : <ShieldOff size={12} />}
+              {formatScannedAt(s.last_scanned_at)}
             </div>
             {s.capabilities.length > 0 && (
               <ul className="mt-2 space-y-1 text-xs text-slate-500">

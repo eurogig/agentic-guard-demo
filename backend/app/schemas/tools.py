@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import datetime
+
 from pydantic import BaseModel, Field
 
 
@@ -37,3 +39,9 @@ class ToolServerOut(BaseModel):
     isolation_level: str
     live_endpoint: str | None
     capabilities: list[ToolCapabilityOut] = []
+    # When capabilities were last (re-)discovered -- every capability from
+    # the same refresh shares this timestamp (discover_capabilities()
+    # replaces the whole set each time), so it doubles as "descriptions were
+    # screened by TOOL_DEFINITION as of this time." None means never
+    # refreshed yet (no capabilities discovered at all).
+    last_scanned_at: datetime | None = None
