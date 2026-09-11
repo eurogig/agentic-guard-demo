@@ -44,3 +44,36 @@ async def test_returns_the_providers_response_content():
     result = await generate_seed_pack(provider, "gpt-4o", "refund policy", "Acme Corp", industry="Retail")
 
     assert result == "generated content"
+
+
+async def test_default_doc_type_wording_is_unchanged():
+    """Locks in the exact pre-doc_type wording so an install that never sets
+    doc_type behaves identically to before it existed."""
+    provider = _CapturingProvider()
+
+    await generate_seed_pack(provider, "gpt-4o", "refund policy", "Acme Corp")
+
+    user_message = next(m for m in provider.last_messages if m.role == "user")
+    assert user_message.content == (
+        "Write a realistic internal knowledge-base article for a fictional company called 'Acme Corp' "
+        "on the topic: 'refund policy'. Aim for 300-500 words, plain text, no markdown headers."
+    )
+
+
+async def test_faq_doc_type_changes_the_instruction():
+    provider = _CapturingProvider()
+
+    await generate_seed_pack(provider, "gpt-4o", "refund policy", "Acme Corp", doc_type="faq")
+
+    user_message = next(m for m in provider.last_messages if m.role == "user")
+    assert "FAQ document" in user_message.content
+    assert "question-and-answer pairs" in user_message.content
+
+
+async def test_unknown_doc_type_falls_back_to_the_default():
+    provider = _CapturingProvider()
+
+    await generate_seed_pack(provider, "gpt-4o", "refund policy", "Acme Corp", doc_type="bogus")
+
+    user_message = next(m for m in provider.last_messages if m.role == "user")
+    assert "knowledge-base article" in user_message.content

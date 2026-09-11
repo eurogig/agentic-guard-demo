@@ -105,6 +105,7 @@ export interface RagSource {
 export interface SeedPackPreview {
   topic: string
   industry: string
+  doc_type: string
   content: string
 }
 

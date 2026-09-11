@@ -121,10 +121,10 @@ export const api = {
     form.append('file', file)
     return request<RagSource>('/admin/rag/upload', { method: 'POST', body: form })
   },
-  generateSeedPack: (topic: string, industry: string) =>
+  generateSeedPack: (topic: string, industry: string, docType: string) =>
     request<SeedPackPreview>('/admin/rag/generate-seed-pack', {
       method: 'POST',
-      body: JSON.stringify({ topic, industry }),
+      body: JSON.stringify({ topic, industry, doc_type: docType }),
     }),
   storeSeedPack: (topic: string, content: string) =>
     request<RagSource>('/admin/rag/store-seed-pack', { method: 'POST', body: JSON.stringify({ topic, content }) }),

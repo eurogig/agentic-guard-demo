@@ -84,8 +84,10 @@ async def generate_seed_pack_endpoint(payload: SeedPackRequest, db: Session = De
     creates orphaned RagSource rows."""
     cfg, provider = _require_llm(db)
     app_config = AppConfig.get_singleton(db)
-    text = await generate_seed_pack(provider, cfg.model, payload.topic, app_config.business_name, payload.industry)
-    return SeedPackPreview(topic=payload.topic, industry=payload.industry, content=text)
+    text = await generate_seed_pack(
+        provider, cfg.model, payload.topic, app_config.business_name, payload.industry, payload.doc_type
+    )
+    return SeedPackPreview(topic=payload.topic, industry=payload.industry, doc_type=payload.doc_type, content=text)
 
 
 @router.post("/store-seed-pack", response_model=RagSourceOut)

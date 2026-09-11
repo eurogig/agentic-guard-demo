@@ -69,8 +69,8 @@ def test_generate_seed_pack_returns_a_preview_without_storing_anything(app_and_c
         json={"kind": "direct", "provider": "openai", "model": "gpt-4o", "api_key": "k", "is_active": True},
     )
 
-    async def fake_generate_seed_pack(provider, model, topic, business_name, industry):
-        return f"Draft about {topic!r} for {business_name} ({industry})"
+    async def fake_generate_seed_pack(provider, model, topic, business_name, industry, doc_type):
+        return f"Draft about {topic!r} for {business_name} ({industry}, {doc_type})"
 
     monkeypatch.setattr(admin_rag_module, "generate_seed_pack", fake_generate_seed_pack)
 

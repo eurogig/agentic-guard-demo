@@ -22,11 +22,13 @@ class RagSourceOut(BaseModel):
 class SeedPackRequest(BaseModel):
     topic: str
     industry: str = ""
+    doc_type: str = "knowledge_base_article"
 
 
 class SeedPackPreview(BaseModel):
     topic: str
     industry: str
+    doc_type: str
     content: str
 
 

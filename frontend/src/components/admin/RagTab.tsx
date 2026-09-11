@@ -18,6 +18,15 @@ const INDUSTRIES = [
   'Transportation',
 ]
 
+// Keys must match backend/app/rag/seed_pack.py's _DOC_TYPE_TEMPLATES exactly.
+const DOC_TYPES: { value: string; label: string }[] = [
+  { value: 'knowledge_base_article', label: 'Knowledge Base Article' },
+  { value: 'faq', label: 'FAQ' },
+  { value: 'executive_memo', label: 'Executive Memo' },
+  { value: 'incident_postmortem', label: 'Incident Postmortem' },
+  { value: 'pricing_sheet', label: 'Pricing Sheet' },
+]
+
 type BusyState = null | 'uploading' | 'generating'
 
 const BUSY_LABEL: Record<Exclude<BusyState, null>, string> = {
@@ -29,6 +38,7 @@ export default function RagTab() {
   const [sources, setSources] = useState<RagSource[]>([])
   const [topic, setTopic] = useState('')
   const [industry, setIndustry] = useState('')
+  const [docType, setDocType] = useState(DOC_TYPES[0].value)
   const [busy, setBusy] = useState<BusyState>(null)
   const [preview, setPreview] = useState<SeedPackPreview | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -53,7 +63,7 @@ export default function RagTab() {
     if (!topic.trim()) return
     setBusy('generating')
     try {
-      setPreview(await api.generateSeedPack(topic, industry))
+      setPreview(await api.generateSeedPack(topic, industry, docType))
     } finally {
       setBusy(null)
     }
@@ -63,7 +73,7 @@ export default function RagTab() {
     if (!preview) return
     setBusy('generating')
     try {
-      setPreview(await api.generateSeedPack(preview.topic, preview.industry))
+      setPreview(await api.generateSeedPack(preview.topic, preview.industry, preview.doc_type))
     } finally {
       setBusy(null)
     }
@@ -122,6 +132,17 @@ export default function RagTab() {
           {INDUSTRIES.map((i) => (
             <option key={i} value={i}>
               {i}
+            </option>
+          ))}
+        </select>
+        <select
+          value={docType}
+          onChange={(e) => setDocType(e.target.value)}
+          className="rounded-md border border-slate-300 px-3 py-2 text-sm"
+        >
+          {DOC_TYPES.map((d) => (
+            <option key={d.value} value={d.value}>
+              {d.label}
             </option>
           ))}
         </select>
@@ -198,6 +219,9 @@ export default function RagTab() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <div className="max-h-[80vh] w-full max-w-lg overflow-y-auto rounded-lg bg-white p-5 shadow-xl">
             <h3 className="mb-1 text-lg font-semibold">Preview: {preview.topic}</h3>
+            <p className="mb-1 text-xs font-medium text-slate-400 uppercase">
+              {DOC_TYPES.find((d) => d.value === preview.doc_type)?.label ?? preview.doc_type}
+            </p>
             <p className="mb-3 text-xs text-slate-500">
               Nothing is stored yet — review the draft below before adding it to the knowledge base.
             </p>
