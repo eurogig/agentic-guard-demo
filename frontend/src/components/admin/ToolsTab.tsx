@@ -1,5 +1,5 @@
-import { RefreshCw, ShieldCheck, ShieldOff, Trash2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { AlertCircle, Check, RefreshCw, ShieldCheck, ShieldOff, Trash2 } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { ApiError, api } from '../../services/api'
 import type { ToolServer } from '../../types'
 
@@ -20,8 +20,16 @@ function formatScannedAt(iso: string | null): string {
   return `Descriptions scanned ${Math.round(hours / 24)}d ago`
 }
 
+// Discovery talks to a real MCP server over the network, so it can take a
+// beat -- or hang until it times out. Without per-row feedback the refresh
+// icon looks inert either way, which reads as "nothing happened" rather than
+// "still working" or "this server is broken".
+type RefreshState = { status: 'pending' } | { status: 'ok'; toolCount: number } | { status: 'error'; message: string }
+
 export default function ToolsTab() {
   const [servers, setServers] = useState<ToolServer[]>([])
+  const [refreshStates, setRefreshStates] = useState<Record<number, RefreshState>>({})
+  const okTimers = useRef<Record<number, ReturnType<typeof setTimeout>>>({})
   const [name, setName] = useState('')
   const [backend, setBackend] = useState('toolhive')
   const [image, setImage] = useState('')
@@ -29,9 +37,40 @@ export default function ToolsTab() {
   const [error, setError] = useState<string | null>(null)
 
   function refresh() {
-    api.listToolServers().then(setServers)
+    return api.listToolServers().then(setServers)
   }
-  useEffect(refresh, [])
+  useEffect(() => {
+    refresh()
+    const timers = okTimers.current
+    return () => Object.values(timers).forEach(clearTimeout)
+  }, [])
+
+  async function refreshCapabilities(s: ToolServer) {
+    clearTimeout(okTimers.current[s.id])
+    setError(null)
+    setRefreshStates((prev) => ({ ...prev, [s.id]: { status: 'pending' } }))
+    try {
+      const updated = await api.refreshToolServer(s.id)
+      await refresh()
+      setRefreshStates((prev) => ({ ...prev, [s.id]: { status: 'ok', toolCount: updated.capabilities.length } }))
+      // The confirmation is transient; the scanned-at line below it is the
+      // durable record, so there's nothing to lose by letting this fade.
+      okTimers.current[s.id] = setTimeout(() => {
+        setRefreshStates((prev) => {
+          const { [s.id]: _cleared, ...rest } = prev
+          return rest
+        })
+      }, 4000)
+    } catch (err) {
+      // Shown on the row rather than in the page-level error slot up by the
+      // register form -- an error about *this* server 400px away from the
+      // button that caused it is an error most people never see.
+      setRefreshStates((prev) => ({
+        ...prev,
+        [s.id]: { status: 'error', message: err instanceof ApiError ? err.message : 'Failed to refresh capabilities' },
+      }))
+    }
+  }
 
   function remove(s: ToolServer) {
     if (!window.confirm(`Delete "${s.name}"? This can't be undone.`)) return
@@ -134,18 +173,13 @@ export default function ToolsTab() {
               </div>
               <div className="flex items-center gap-2">
                 <button
-                  onClick={() => {
-                    setError(null)
-                    api
-                      .refreshToolServer(s.id)
-                      .then(refresh)
-                      .catch((err) => setError(err instanceof ApiError ? err.message : 'Failed to refresh capabilities'))
-                  }}
-                  className="text-slate-400 hover:text-slate-700"
+                  onClick={() => refreshCapabilities(s)}
+                  disabled={refreshStates[s.id]?.status === 'pending'}
+                  className="text-slate-400 hover:text-slate-700 disabled:cursor-wait disabled:text-slate-300"
                   aria-label="Refresh capabilities"
                   title="Refresh capabilities"
                 >
-                  <RefreshCw size={15} />
+                  <RefreshCw size={15} className={refreshStates[s.id]?.status === 'pending' ? 'animate-spin' : ''} />
                 </button>
                 <button
                   onClick={() => remove(s)}
@@ -157,6 +191,38 @@ export default function ToolsTab() {
                 </button>
               </div>
             </div>
+            {refreshStates[s.id] && (
+              <div
+                role="status"
+                aria-live="polite"
+                className={`mt-1 flex items-center gap-1 text-xs ${
+                  refreshStates[s.id].status === 'error' ? 'text-red-600' : 'text-slate-500'
+                }`}
+              >
+                {refreshStates[s.id].status === 'pending' && (
+                  <>
+                    <RefreshCw size={12} className="animate-spin" />
+                    Connecting to the MCP server and discovering tools…
+                  </>
+                )}
+                {refreshStates[s.id].status === 'ok' && (
+                  <>
+                    <Check size={12} className="text-emerald-600" />
+                    {(refreshStates[s.id] as { toolCount: number }).toolCount === 0
+                      ? 'Connected, but this server exposes no tools'
+                      : `Discovered ${(refreshStates[s.id] as { toolCount: number }).toolCount} tool${
+                          (refreshStates[s.id] as { toolCount: number }).toolCount === 1 ? '' : 's'
+                        }`}
+                  </>
+                )}
+                {refreshStates[s.id].status === 'error' && (
+                  <>
+                    <AlertCircle size={12} />
+                    {(refreshStates[s.id] as { message: string }).message}
+                  </>
+                )}
+              </div>
+            )}
             <div className="mt-1 font-mono text-xs text-slate-500">
               {s.live_endpoint ? (
                 <>
