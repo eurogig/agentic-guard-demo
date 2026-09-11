@@ -13,7 +13,6 @@ class RagSourceOut(BaseModel):
     content_type: str | None
     chunks_count: int
     scan_status: str
-    row_count: int | None
     created_at: datetime
 
     model_config = {"from_attributes": True}

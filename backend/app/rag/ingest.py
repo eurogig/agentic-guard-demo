@@ -9,9 +9,7 @@ used to build a filesystem path.
 
 from __future__ import annotations
 
-import csv
 import hashlib
-import json
 import re
 import uuid
 from pathlib import Path
@@ -28,11 +26,14 @@ from app.rag.vectorstore import VectorStore, get_vector_store
 DEFAULT_EMBEDDING_MODEL = "text-embedding-3-small"
 _CHUNK_SIZE_WORDS = 220
 _CHUNK_OVERLAP_WORDS = 40
-_MAX_CSV_ROWS = 5000
 # Public: the router validates uploads against this before ever calling
 # ingest_bytes, so this is the single source of truth for what's accepted
-# (avoids the allowlist silently drifting between the two layers).
-SUPPORTED_UPLOAD_EXTENSIONS = {".txt", ".md", ".pdf", ".csv"}
+# (avoids the allowlist silently drifting between the two layers). CSV is
+# deliberately excluded -- structured/PII-shaped uploads go through the
+# Database tab (app/database_tool/) as a real SQL table instead, never
+# unconditionally injected into every turn's context like RAG. See
+# RAG_DESIGN.md.
+SUPPORTED_UPLOAD_EXTENSIONS = {".txt", ".md", ".pdf"}
 
 
 def resolve_embedding_model(llm_extra_json: dict) -> str:
@@ -119,31 +120,6 @@ def _chunk_paragraph_blocks(text: str, target_words: int = _CHUNK_SIZE_WORDS) ->
     return chunks
 
 
-def _chunk_csv_rows(stored_path: Path, max_rows: int = _MAX_CSV_ROWS) -> tuple[list[str], int, list[str]]:
-    """One chunk per row -- each row is a semantically complete, retrieval-
-    friendly unit (e.g. one customer record), rather than an arbitrary
-    word-window that could split a single row's fields across chunks.
-    Truncates (doesn't reject) past max_rows -- the 10 MB upload cap
-    already bounds this for realistic CSVs; this is a defensive backstop
-    against a pathological file with e.g. no meaningful columns.
-
-    Also returns the true total row count and column headers (not capped by
-    max_rows) -- used to populate RagSource.row_count/columns_json so
-    aggregate questions ("how many rows") can be answered from ground truth
-    rather than however many chunks a semantic search happens to retrieve."""
-    chunks: list[str] = []
-    row_count = 0
-    columns: list[str] = []
-    with stored_path.open(newline="", encoding="utf-8-sig", errors="replace") as f:
-        reader = csv.DictReader(f)
-        columns = list(reader.fieldnames or [])
-        for i, row in enumerate(reader):
-            row_count += 1
-            if i < max_rows:
-                chunks.append(f"Row {i + 1}: " + " | ".join(f"{k}: {v}" for k, v in row.items()))
-    return chunks, row_count, columns
-
-
 async def ingest_bytes(
     db: Session,
     provider: LLMProvider,
@@ -179,15 +155,7 @@ async def ingest_bytes(
     db.add(source)
     db.flush()
 
-    # Type-aware chunking: a CSV row is a semantically complete unit (parsed
-    # from the raw file directly, not run through extract_text's plain-text
-    # return), everything else gets real paragraph-block chunking.
-    if extension == ".csv":
-        chunks, row_count, columns = _chunk_csv_rows(stored_path)
-        source.row_count = row_count
-        source.columns_json = json.dumps(columns)
-    else:
-        chunks = _chunk_paragraph_blocks(extract_text(stored_path, extension))
+    chunks = _chunk_paragraph_blocks(extract_text(stored_path, extension))
 
     clean_chunks: list[str] = []
     any_flagged = False
@@ -231,35 +199,6 @@ def clear_all_sources(db: Session, vector_store: Optional[VectorStore] = None) -
             (_upload_dir() / source.stored_filename).unlink(missing_ok=True)
         db.delete(source)
     db.commit()
-
-
-def combine_context(facts: Optional[str], semantic: Optional[str]) -> Optional[str]:
-    """Merges structured_facts() ground truth with query_context()'s
-    semantic retrieval hits -- pulled out as a pure function (no DB/network
-    access) so the merge behavior is unit-testable without a real vector
-    store or LLM provider."""
-    if facts is None:
-        return semantic
-    if semantic is None:
-        return facts
-    return f"{facts}\n\n{semantic}"
-
-
-def structured_facts(db: Session) -> Optional[str]:
-    """Ground-truth facts (currently: CSV row counts/columns) that aggregate
-    questions ("how many rows are there") should be answered from, instead
-    of however many chunks a semantic top-k search happens to retrieve.
-    Cheap (one metadata query, no embedding call) so it's always included
-    rather than gated behind a fragile "is this an aggregate question"
-    keyword heuristic."""
-    sources = db.query(RagSource).filter(RagSource.row_count.isnot(None)).all()
-    if not sources:
-        return None
-    lines = [
-        f"- {s.name}: {s.row_count} rows (columns: {', '.join(json.loads(s.columns_json or '[]'))})"
-        for s in sources
-    ]
-    return "Known dataset facts (ground truth, not retrieved passages):\n" + "\n".join(lines)
 
 
 async def query_context(

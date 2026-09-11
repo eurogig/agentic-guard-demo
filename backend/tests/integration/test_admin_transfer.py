@@ -64,7 +64,7 @@ def test_export_never_carries_secrets_or_rag_data(app_and_client, admin_client, 
         json={"provider": "lakera", "lakera_api_key": "lakera-secret", "lakera_project_id": "proj-1"},
     )
     db = session_local()
-    db.add(RagSource(name="customers.csv", source_type="uploaded", chunks_count=2, row_count=2))
+    db.add(RagSource(name="customers.csv", source_type="uploaded", chunks_count=2))
     db.commit()
     db.close()
 

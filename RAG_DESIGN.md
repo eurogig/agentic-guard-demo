@@ -27,24 +27,23 @@ whether the question even needs retrieval:
    returns 4 hits if 4 chunks exist, however distant they actually are in
    embedding space. Ask something with zero real connection to any stored
    document and you still get 4 "hits" back.
-2. `structured_facts()` (added alongside CSV row-count support) is even
-   less conditional: once any CSV-derived source exists, a summary of its
-   row count and column names is unconditionally prepended to context on
-   *every* turn, regardless of the question. This is deliberate for a
-   different reason (see §3) — it exists so aggregate questions like "how
-   many rows are there" get a ground-truth answer instead of guessing from
-   4 retrieved rows — but it means the fact that a PII-shaped column
-   (`ssn`, `email`, ...) exists is always visible to the model, question or
-   not.
-3. Both are merged (`combine_context()`) into a single system message
-   (`agent/loop.py`) injected **only for that turn's model call** — it's
-   never appended to `history` or persisted to the `messages` table
-   directly.
-4. Critically: **that system message is never screened.** `GUARD_INPUT`
+2. The result is injected into a single system message (`agent/loop.py`)
+   **only for that turn's model call** — it's never appended to `history`
+   or persisted to the `messages` table directly.
+3. Critically: **that system message is never screened.** `GUARD_INPUT`
    only looks at the user's message; `GUARD_OUTPUT` only looks at the
    model's final answer. Retrieved RAG content sits in between, invisible
    to both checkpoints — unlike tool results, which *do* pass through
    `GUARD_TOOL_RESULT` before going back to the model (see AGENTIC.md §2).
+
+Note: RAG no longer accepts CSV uploads at all (see `app/database_tool/`) —
+structured, often PII-shaped data now becomes a real SQL table behind the
+`customers` MCP tool instead. That closes a *more* severe version of this
+same problem: the old CSV path's `structured_facts()` summary was
+unconditionally prepended to every turn regardless of the question,
+meaning a PII-shaped column's existence was always visible to the model.
+The database tool version is only ever reachable via an actual tool call,
+which *does* pass through `GUARD_TOOL_CALL`/`GUARD_TOOL_RESULT`.
 
 ## 2. Why this is the intentional default, not a bug
 
@@ -89,11 +88,6 @@ on:
   for that turn, same as if there were no RAG sources at all.
 
 **What it does *not* cover, on purpose:**
-- `structured_facts()` (row counts/columns) stays unconditional even with
-  the gate on — it's aggregate metadata, not raw retrieved rows, and
-  relevance-gating it would defeat the reason it exists (reliable answers
-  to "how many rows" questions). If you need to demo removing that too,
-  it's a separate, not-yet-built change, not something the toggle covers.
 - The gate doesn't add guardrail screening to the retrieval path — it only
   reduces *what* gets retrieved, not whether it's screened once retrieved.
   The other mitigation discussed for that (routing RAG through an MCP tool
@@ -121,5 +115,4 @@ next upload/seed-pack generation.
 |---|---|---|
 | Semantic retrieval runs every turn, unconditionally | Yes | Not configurable — always on once a RAG source exists |
 | Relevance/similarity floor on retrieved hits | **Off** | Security tab → RAG relevance gate |
-| Structured CSV facts (row count/columns) always included | Yes | Not configurable |
 | Retrieved RAG content screened by a guardrail checkpoint | **No** | Not implemented (see §3) |

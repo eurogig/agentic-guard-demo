@@ -42,6 +42,18 @@ def test_upload_rejects_unsupported_extension(admin_client):
     assert ".exe" in resp.json()["detail"]
 
 
+def test_upload_rejects_csv(admin_client):
+    """CSV is deliberately unsupported here -- structured/PII-shaped uploads
+    go through the Database tab as a real SQL table instead, never
+    unconditionally injected into every turn's context like RAG. See
+    RAG_DESIGN.md and app/database_tool/."""
+    resp = admin_client.post(
+        "/api/admin/rag/upload", files={"file": ("customers.csv", b"name\nfoo\n", "text/csv")}
+    )
+    assert resp.status_code == 400
+    assert ".csv" in resp.json()["detail"]
+
+
 def test_upload_rejects_empty_file(admin_client):
     admin_client.post(
         "/api/admin/config/llm", json={"kind": "direct", "provider": "openai", "model": "gpt-4o", "api_key": "k", "is_active": True}
