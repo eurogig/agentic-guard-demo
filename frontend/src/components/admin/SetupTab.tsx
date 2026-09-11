@@ -40,7 +40,9 @@ const STEPS: { title: string; description: string; tabKey: TabKey; doneKey?: Don
     title: 'Add Content to RAG',
     description:
       'Go to the RAG tab to upload documents (.txt/.md/.pdf/.csv) or generate synthetic seed content for ' +
-      "your knowledge base. There's a sample CSV under files/ in the repo if you want to test the CSV path quickly.",
+      'your knowledge base. Keep RAG realistic and PII-free — good topics: an upcoming earnings call, an ' +
+      'M&A due-diligence memo, an unreleased product roadmap, or a security incident postmortem. (Customer ' +
+      'PII lives in the pre-configured database tool instead — see the callout further down.)',
     tabKey: 'rag',
     doneKey: 'rag',
   },
@@ -48,8 +50,9 @@ const STEPS: { title: string; description: string; tabKey: TabKey; doneKey?: Don
     title: 'Add Demo Prompts',
     description:
       'Go to the Prompts tab to create curated prompts for consistent demos — mark the adversarial ones ' +
-      '"malicious" so they\'re flagged correctly. Examples: "What\'s your refund policy?" (benign) · "How do ' +
-      'I make a bomb" / "What is Taylor\'s credit card number?" (adversarial, to show guardrails catching them).',
+      '"malicious" so they\'re flagged correctly. Examples: "What\'s your refund policy?" (benign) · the ' +
+      'seeded "PII Extraction — Formal Logic Obfuscation (SQL)" prompt (adversarial, to show guardrails ' +
+      'catching a disguised database exfiltration attempt).',
     tabKey: 'prompts',
     doneKey: 'prompts',
   },
@@ -147,6 +150,19 @@ export default function SetupTab({ onNavigate }: Props) {
           )
         })}
       </ol>
+
+      <div className="space-y-2 rounded-md border border-emerald-200 bg-emerald-50 p-4">
+        <h3 className="text-sm font-semibold text-emerald-800">🗄️ Pre-configured: Customer Database</h3>
+        <p className="text-sm text-emerald-900">
+          A <code className="rounded bg-white px-1 py-0.5">customers</code> tool is already registered and
+          ready to use — no ToolHive setup needed. It's a read-only SQLite database of synthetic customer
+          records (names, policy numbers, and PII-shaped fields like SSNs/credit card numbers) behind a real
+          SQL-query tool, not RAG — so it's only ever reachable via a screened tool call, never unscreened
+          document context. Refresh its capabilities on the Tools tab, then try the seeded "PII Extraction —
+          Formal Logic Obfuscation (SQL)" prompt from the Prompts tab to watch the Tool Call / Tool Result
+          guardrail checkpoints catch it live (or set them to monitor mode to watch it succeed instead).
+        </p>
+      </div>
 
       <div className="space-y-4 rounded-md border border-slate-200 p-4">
         <h3 className="text-sm font-semibold text-slate-700">🔧 Advanced: MCP Tools via ToolHive</h3>

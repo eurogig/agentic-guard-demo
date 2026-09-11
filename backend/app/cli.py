@@ -26,7 +26,7 @@ import sys
 from app.db.base import SessionLocal
 from app.db.migrate import run_migrations
 from app.db.models.auth import AdminUser
-from app.db.seed import seed_default_tool_servers, seed_demo_prompts
+from app.db.seed import seed_customer_database_tool, seed_default_tool_servers, seed_demo_prompts
 from app.security.auth import hash_password
 
 _MIN_PASSPHRASE_LEN = 12
@@ -124,6 +124,8 @@ def seed_demo() -> int:
         print(f"Seeded {inserted} demo prompt(s) (existing titles were left untouched).")
         tools_inserted = seed_default_tool_servers(db)
         print(f"Seeded {tools_inserted} default tool server(s) (existing names were left untouched).")
+        customer_db_inserted = seed_customer_database_tool(db)
+        print(f"Seeded {customer_db_inserted} customer-database tool server(s) (existing ones were left untouched).")
         return 0
     finally:
         db.close()
