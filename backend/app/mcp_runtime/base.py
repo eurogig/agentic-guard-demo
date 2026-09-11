@@ -23,9 +23,17 @@ class ServerSpec:
     volumes: list[tuple[str, str]] = field(default_factory=list)
     network_isolation: bool = True
     permission_profile: str | None = None  # ToolHive-specific concept; Docker impl logs a warning if set
-    # Docker-only: ToolHive bridges stdio MCP servers to HTTP itself, so it
-    # never needs these. Plain Docker mode has no such bridge — the image
-    # must already speak HTTP/SSE MCP on this container port.
+    # How the *image* speaks MCP, which is what ToolHive needs to know to
+    # bridge it. Nearly every published MCP image is stdio (see the
+    # container_port note below), so that's the default; set "streamable-http"
+    # or "sse" for an image that already serves MCP over HTTP itself.
+    # ToolHive-only: the Docker backend has no bridge and always assumes HTTP.
+    transport: str = "stdio"
+    # The port the image itself serves MCP on. Plain Docker mode always needs
+    # it (no bridge — the image must already speak HTTP/SSE MCP there), and so
+    # does ToolHive for any non-stdio `transport`, where it becomes
+    # `--target-port`. Only a stdio image makes it irrelevant, since then
+    # ToolHive owns both ends of the bridge.
     container_port: int = 8000
     read_only_rootfs: bool = False
 
@@ -53,3 +61,17 @@ class ToolRuntime(ABC):
 
     @abstractmethod
     async def status(self, handle: str) -> str: ...  # "running" | "stopped" | "unknown"
+
+    async def resolve_endpoint(self, handle: str) -> "RuntimeEndpoint | None":
+        """Where an already-launched workload is reachable *right now*, or None
+        if this backend can't say (the caller then falls back to the endpoint it
+        recorded at launch time).
+
+        Not every backend needs to override this: a Docker container's endpoint
+        is fixed by its published port and a Kubernetes Service's by its DNS
+        name, so a recorded URL stays valid for as long as the workload does.
+        ToolHive is the exception that makes this method necessary -- it picks a
+        fresh random proxy port every time a workload is created, so a URL
+        recorded before a restart or recreate silently points at nothing.
+        """
+        return None

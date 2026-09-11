@@ -30,6 +30,37 @@ launched workload (especially one whose image needs a first-time pull) can
 report status="starting" with no URL yet for a real, observed stretch of
 wall-clock time. Mirrors toolhive_api_runtime.py's `_wait_for_endpoint()`,
 which already handles the identical race for the HTTP-API backend.
+
+`--transport` is passed explicitly and is NOT optional, despite stdio
+being ToolHive's documented default. Verified against ToolHive v0.46.0:
+omitting it makes `thv run` start the container without attaching the
+stdio bridge, so the MCP server reads EOF on stdin and exits 0
+immediately, Docker restarts it, and the workload sits in status
+"starting" forever while its ingress proxy answers HTTP 502. Nothing in
+`thv status` names stdin as the cause -- the only visible symptom is a
+workload that never reaches "running" (or, once adopted later, a stale
+URL that hangs on connect). Adding `--transport stdio` takes the exact
+same workload to "running" in ~9s.
+
+Real bug caught live, worth recording: ToolHive keeps reporting a
+workload's *last-known* `url` even when `status` is "stopped" (observed:
+a container killed 137/SIGKILL by Docker Desktop resource pressure days
+earlier, "adopted" via the already-exists path above, its stale URL
+handed back as if ready -- the actual connection then hangs/cancels since
+nothing is listening on that port anymore). `_read_endpoint()` therefore
+requires status=="running" before trusting a URL.
+
+Recovering an adopted-but-dead workload takes two steps, in order:
+`thv start` first, since it preserves the workload's original run config,
+then -- if that fails or the workload is otherwise unusable -- `thv rm`
+followed by a fresh `thv run` from the spec we were handed. The second
+step is not hypothetical: ToolHive can retain a workload's name, status
+and stale URL while having *lost its run config entirely* (observed
+verbatim: "failed to load state for filesystem: run config not found"),
+which makes `thv start` permanently impossible for that workload. Since
+we hold the full ServerSpec, recreating is always available to us as a
+last resort, and these MCP containers are stateless -- all persistent
+state lives in mounted volumes, which `thv rm` does not touch.
 """
 
 from __future__ import annotations
@@ -45,10 +76,36 @@ _PROXY_MODE_TO_TRANSPORT = {
 }
 _POLL_ATTEMPTS = 30
 _POLL_DELAY_SECONDS = 0.5
+# Statuses meaning "exists, not running, won't recover by waiting". "unhealthy"
+# belongs here with "stopped": ToolHive reports it for a workload whose proxy is
+# up but whose container is gone or crash-looping, which is exactly the dead-but-
+# still-listed state that keeps a stale URL in circulation.
+_RECOVERABLE_DEAD_STATUSES = frozenset({"stopped", "unhealthy"})
 
 
 class ToolHiveError(RuntimeError):
     pass
+
+
+class WorkloadUnusableError(ToolHiveError):
+    """The workload exists but cannot be brought to "running" -- `launch()`
+    catches this specific case to recreate it. A subclass so every existing
+    `except ToolHiveError` caller keeps behaving exactly as before."""
+
+
+def _endpoint_from_status(name: str, data: dict) -> RuntimeEndpoint | None:
+    """A workload's endpoint from one `thv status --format json` payload, or
+    None if it isn't serving. Requires status=="running" and not merely a
+    non-empty url: ToolHive keeps reporting a dead workload's last-known url."""
+    url = data.get("url") or ""
+    if not url or (data.get("status") or "") != "running":
+        return None
+    proxy_mode = data.get("proxy_mode") or data.get("transport") or "streamable-http"
+    return RuntimeEndpoint(
+        url=url,
+        transport=_PROXY_MODE_TO_TRANSPORT.get(proxy_mode, "streamable_http"),
+        handle=name,
+    )
 
 
 async def _run(*args: str) -> tuple[int, str, str]:
@@ -64,8 +121,15 @@ class ToolHiveCliRuntime(ToolRuntime):
     def isolation_level(self) -> str:
         return "ToolHive: sandboxed container (network isolation + permission profile enforced by ToolHive)"
 
-    async def launch(self, spec: ServerSpec) -> RuntimeEndpoint:
-        args = ["run", "--name", spec.name]
+    @staticmethod
+    def _run_args(spec: ServerSpec) -> list[str]:
+        args = ["run", "--name", spec.name, "--transport", spec.transport]
+        if spec.transport != "stdio":
+            # Where ToolHive should forward to inside the container. Meaningless
+            # for stdio (it owns both ends of that bridge) and rejected as such,
+            # but required for an image already serving MCP over HTTP -- without
+            # it ToolHive proxies to the wrong port and every request hangs.
+            args += ["--target-port", str(spec.container_port)]
         if not spec.network_isolation:
             args.append("--isolate-network=false")
         if spec.permission_profile:
@@ -76,6 +140,10 @@ class ToolHiveCliRuntime(ToolRuntime):
         if spec.args:
             args.append("--")
             args += spec.args
+        return args
+
+    async def launch(self, spec: ServerSpec) -> RuntimeEndpoint:
+        args = self._run_args(spec)
 
         code, _out, err = await _run(*args)
         if code != 0 and "already exists" not in err.lower():
@@ -87,31 +155,72 @@ class ToolHiveCliRuntime(ToolRuntime):
         # launched" and adopt its endpoint, mirroring toolhive_api_runtime.py's
         # identical handling of HTTP 409 from the same underlying scenario.
 
-        return await self._read_endpoint(spec.name)
+        try:
+            return await self._read_endpoint(spec.name)
+        except WorkloadUnusableError:
+            # We adopted a workload ToolHive can't bring back up. Recreating is
+            # strictly better than surfacing the failure: the admin's only
+            # remedy would be these same two commands, and leaving the corpse in
+            # place means every later launch re-adopts it and fails identically.
+            await self.teardown(spec.name)
+            code, _out, err = await _run(*args)
+            if code != 0:
+                raise ToolHiveError(
+                    f"`thv run` failed for {spec.name!r} while recreating an unusable workload: {err.strip()}"
+                ) from None
+            return await self._read_endpoint(spec.name)
 
     async def _read_endpoint(self, name: str) -> RuntimeEndpoint:
         last_status = "unknown"
+        restart_attempted = False
         for attempt in range(_POLL_ATTEMPTS):
             code, out, err = await _run("status", name, "--format", "json")
             if code != 0:
                 raise ToolHiveError(f"`thv status` failed for {name!r}: {err.strip()}")
             data = json.loads(out)
             last_status = data.get("status") or "unknown"
-            url = data.get("url") or ""
-            if url:
-                proxy_mode = data.get("proxy_mode") or data.get("transport") or "streamable-http"
-                transport = _PROXY_MODE_TO_TRANSPORT.get(proxy_mode, "streamable_http")
-                return RuntimeEndpoint(url=url, transport=transport, handle=name)
+            endpoint = _endpoint_from_status(name, data)
+            if endpoint is not None:
+                return endpoint
             if last_status == "error":
-                raise ToolHiveError(f"ToolHive workload {name!r} failed to start (status: error)")
+                raise WorkloadUnusableError(f"ToolHive workload {name!r} failed to start (status: error)")
+            if last_status in _RECOVERABLE_DEAD_STATUSES and not restart_attempted:
+                restart_attempted = True
+                start_code, _start_out, start_err = await _run("start", name)
+                if start_code != 0:
+                    raise WorkloadUnusableError(
+                        f"ToolHive workload {name!r} was {last_status} and `thv start` failed: {start_err.strip()}"
+                    )
+                continue  # re-check status immediately rather than sleeping first
             if attempt < _POLL_ATTEMPTS - 1:
                 await asyncio.sleep(_POLL_DELAY_SECONDS)
-        raise ToolHiveError(f"ToolHive workload {name!r} never reported an endpoint URL (last status: {last_status})")
+
+        message = f"ToolHive workload {name!r} never reported a running endpoint (last status: {last_status})"
+        # Exhausting the poll budget while still "starting" is just slow (a
+        # first-time image pull) -- that must stay a plain error, or a caller
+        # would tear down and recreate a workload that was about to come up,
+        # restarting the pull from zero. Any other terminal status means it
+        # genuinely isn't coming back on its own.
+        if last_status in _RECOVERABLE_DEAD_STATUSES:
+            raise WorkloadUnusableError(message)
+        raise ToolHiveError(message)
 
     async def teardown(self, handle: str) -> None:
         code, _out, err = await _run("rm", handle)
         if code != 0 and "not found" not in err.lower():
             raise ToolHiveError(f"`thv rm` failed for {handle!r}: {err.strip()}")
+
+    async def resolve_endpoint(self, handle: str) -> RuntimeEndpoint | None:
+        """One status read, no polling and no restart attempt -- this is the
+        hot path (every tool call re-resolves), and anything not already running
+        is `launch()`'s problem, not ours."""
+        code, out, _err = await _run("status", handle, "--format", "json")
+        if code != 0:
+            return None
+        try:
+            return _endpoint_from_status(handle, json.loads(out))
+        except json.JSONDecodeError:
+            return None
 
     async def status(self, handle: str) -> str:
         code, out, _err = await _run("status", handle, "--format", "json")
