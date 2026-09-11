@@ -33,6 +33,7 @@ async def test_launch_builds_expected_argument_list_no_shell(monkeypatch):
     spec = ServerSpec(
         name="filesystem",
         image="mcp/filesystem:latest",
+        transport="stdio",
         args=["/data"],
         volumes=[("/host/dir", "/data")],
         network_isolation=True,
@@ -84,7 +85,8 @@ async def test_launch_forwards_a_target_port_only_for_http_native_images(monkeyp
     await runtime.launch(
         ServerSpec(name="http-native", image="img", transport="streamable-http", container_port=8080)
     )
-    await runtime.launch(ServerSpec(name="stdio-server", image="img", container_port=8000))
+    await runtime.launch(ServerSpec(name="stdio-server", image="img", transport="stdio", container_port=8000))
+    await runtime.launch(ServerSpec(name="registry-name", image="fetch", container_port=8000))
 
     http_args = seen["http-native"]
     assert "--transport" in http_args and http_args[http_args.index("--transport") + 1] == "streamable-http"
@@ -93,6 +95,13 @@ async def test_launch_forwards_a_target_port_only_for_http_native_images(monkeyp
     stdio_args = seen["stdio-server"]
     assert stdio_args[stdio_args.index("--transport") + 1] == "stdio"
     assert "--target-port" not in stdio_args
+
+    # An unset transport means the image is a ToolHive registry name, whose
+    # transport the registry already knows -- passing ours would override it
+    # with something likely wrong.
+    registry_args = seen["registry-name"]
+    assert "--transport" not in registry_args
+    assert "--target-port" not in registry_args
 
 
 @pytest.mark.asyncio

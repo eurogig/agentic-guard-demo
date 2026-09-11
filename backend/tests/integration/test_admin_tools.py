@@ -146,3 +146,65 @@ def test_refresh_populates_last_scanned_at(admin_client, monkeypatch):
     resp = admin_client.post(f"/api/admin/tools/{created['id']}/refresh")
     assert resp.status_code == 200
     assert resp.json()["last_scanned_at"] is not None
+
+
+def _spec_for(session_local, name: str) -> dict:
+    from app.db.models.tools import ToolServer
+
+    db = session_local()
+    try:
+        return db.query(ToolServer).filter_by(name=name).one().launch_spec_json
+    finally:
+        db.close()
+
+
+def test_registry_name_registration_leaves_transport_for_toolhive_to_decide(app_and_client, admin_client):
+    """A ToolHive registry name carries its own transport metadata. Storing a
+    guess of ours would override it -- verified against a real ToolHive:
+    `thv run --name x fetch` serves, `--transport stdio fetch` reports
+    "running" and times out on every request."""
+    _, _, session_local = app_and_client
+    resp = admin_client.post(
+        "/api/admin/tools",
+        json={"name": "fetch-by-name", "runtime_backend": "toolhive", "transport": "streamable_http", "image": "fetch"},
+    )
+
+    assert resp.status_code == 200
+    assert "transport" not in _spec_for(session_local, "fetch-by-name")
+
+
+def test_raw_image_registration_stores_the_admins_transport_and_port(app_and_client, admin_client):
+    _, _, session_local = app_and_client
+    resp = admin_client.post(
+        "/api/admin/tools",
+        json={
+            "name": "raw-http-image",
+            "runtime_backend": "toolhive",
+            "transport": "streamable_http",
+            "image": "ghcr.io/example/mcp-server:1.0.0",
+            "launch_transport": "streamable-http",
+            "container_port": 8080,
+        },
+    )
+
+    assert resp.status_code == 200
+    spec = _spec_for(session_local, "raw-http-image")
+    assert spec["transport"] == "streamable-http"
+    assert spec["container_port"] == 8080
+
+
+def test_unknown_launch_transport_is_rejected(admin_client):
+    resp = admin_client.post(
+        "/api/admin/tools",
+        json={
+            "name": "bogus-transport",
+            "runtime_backend": "toolhive",
+            "transport": "streamable_http",
+            "image": "ghcr.io/example/mcp-server:1.0.0",
+            # ToolHive's spelling is hyphenated; our client-side transport enum
+            # uses underscores. Passing the wrong one must not reach `thv run`.
+            "launch_transport": "streamable_http",
+        },
+    )
+
+    assert resp.status_code == 400

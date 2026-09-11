@@ -24,11 +24,20 @@ class ServerSpec:
     network_isolation: bool = True
     permission_profile: str | None = None  # ToolHive-specific concept; Docker impl logs a warning if set
     # How the *image* speaks MCP, which is what ToolHive needs to know to
-    # bridge it. Nearly every published MCP image is stdio (see the
-    # container_port note below), so that's the default; set "streamable-http"
-    # or "sse" for an image that already serves MCP over HTTP itself.
+    # bridge it: "stdio", "streamable-http" or "sse".
+    #
+    # None means "don't pass --transport, let ToolHive work it out", and is
+    # the right answer whenever the image is given as a ToolHive registry
+    # name (`fetch`, `io.github.stacklok/fetch`) -- the registry records each
+    # server's transport, and passing our own overrides that with something
+    # likely wrong. Verified: `thv run --name x fetch` comes up
+    # streamable-http and serves, while `thv run --name x --transport stdio
+    # fetch` reports "running" and times out on every request.
+    #
+    # A raw image reference has no such metadata, so it MUST set this --
+    # ToolHive has nothing to infer from and won't attach the stdio bridge.
     # ToolHive-only: the Docker backend has no bridge and always assumes HTTP.
-    transport: str = "stdio"
+    transport: str | None = None
     # The port the image itself serves MCP on. Plain Docker mode always needs
     # it (no bridge — the image must already speak HTTP/SSE MCP there), and so
     # does ToolHive for any non-stdio `transport`, where it becomes

@@ -13,6 +13,11 @@ class ToolServerCreate(BaseModel):
 
     # runtime_backend in {"toolhive", "docker"}
     image: str = ""
+    # How the *image* speaks MCP -- distinct from `transport` above, which is
+    # how we reach the proxy ToolHive puts in front of it. None means "let
+    # ToolHive decide", which is correct for a registry name (the registry
+    # records it) and wrong for a raw image (nothing to infer from).
+    launch_transport: str | None = None
     args: list[str] = []
     volumes: list[tuple[str, str]] = []  # (host_path, container_path); host_path must be under TOOL_VOLUME_BASE_DIR
     network_isolation: bool = True

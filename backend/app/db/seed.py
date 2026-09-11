@@ -197,6 +197,9 @@ def seed_default_tool_servers(db: Session) -> int:
             "runtime_backend": "toolhive",
             "launch_spec_json": {
                 "image": "mcp/filesystem:latest",
+                # Raw image reference, so ToolHive has no registry metadata to
+                # infer from and won't attach the stdio bridge unless told.
+                "transport": "stdio",
                 # Not optional: mcp-server-filesystem takes its allowed
                 # directories as argv and exits with a usage message if given
                 # none. Mounting the volume is not enough. With no args the

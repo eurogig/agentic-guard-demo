@@ -31,7 +31,7 @@ report status="starting" with no URL yet for a real, observed stretch of
 wall-clock time. Mirrors toolhive_api_runtime.py's `_wait_for_endpoint()`,
 which already handles the identical race for the HTTP-API backend.
 
-`--transport` is passed explicitly and is NOT optional, despite stdio
+`--transport` must be passed for a *raw image reference*, despite stdio
 being ToolHive's documented default. Verified against ToolHive v0.46.0:
 omitting it makes `thv run` start the container without attaching the
 stdio bridge, so the MCP server reads EOF on stdin and exits 0
@@ -41,6 +41,14 @@ immediately, Docker restarts it, and the workload sits in status
 workload that never reaches "running" (or, once adopted later, a stale
 URL that hangs on connect). Adding `--transport stdio` takes the exact
 same workload to "running" in ~9s.
+
+It must equally NOT be passed when the image is a ToolHive *registry
+name*, where the registry already records the server's transport and
+ours would override it. `thv run --name x fetch` comes up
+streamable-http and serves; `thv run --name x --transport stdio fetch`
+reports "running" and times out on every request. Hence
+`ServerSpec.transport=None` meaning "let ToolHive decide" rather than a
+default this layer picks.
 
 Real bug caught live, worth recording: ToolHive keeps reporting a
 workload's *last-known* `url` even when `status` is "stopped" (observed:
@@ -74,7 +82,14 @@ _PROXY_MODE_TO_TRANSPORT = {
     "streamable-http": "streamable_http",
     "sse": "sse",
 }
-_POLL_ATTEMPTS = 30
+# 90s, not the 15s this used to be. Every cold start measured against a real
+# ToolHive exceeded 15s -- a registry-name launch that had to pull its image
+# took over 15s and came up healthy moments after we'd already given up. The
+# old budget turned that into a spurious error whose retry then succeeded by
+# adopting the now-running workload, i.e. the "click refresh twice and it
+# works" flake. Erring long is cheap now that the Tools tab shows a pending
+# state; erring short manufactures failures for workloads that are fine.
+_POLL_ATTEMPTS = 180
 _POLL_DELAY_SECONDS = 0.5
 # Statuses meaning "exists, not running, won't recover by waiting". "unhealthy"
 # belongs here with "stopped": ToolHive reports it for a workload whose proxy is
@@ -123,8 +138,10 @@ class ToolHiveCliRuntime(ToolRuntime):
 
     @staticmethod
     def _run_args(spec: ServerSpec) -> list[str]:
-        args = ["run", "--name", spec.name, "--transport", spec.transport]
-        if spec.transport != "stdio":
+        args = ["run", "--name", spec.name]
+        if spec.transport:
+            args += ["--transport", spec.transport]
+        if spec.transport and spec.transport != "stdio":
             # Where ToolHive should forward to inside the container. Meaningless
             # for stdio (it owns both ends of that bridge) and rejected as such,
             # but required for an image already serving MCP over HTTP -- without

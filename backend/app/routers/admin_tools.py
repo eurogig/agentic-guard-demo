@@ -16,6 +16,10 @@ router = APIRouter(prefix="/api/admin/tools", tags=["admin-tools"], dependencies
 
 _VALID_BACKENDS = {"toolhive", "docker", "external"}
 _VALID_TRANSPORTS = {"sse", "streamable_http"}
+# ToolHive's own spelling for `thv run --transport`, hyphenated and including
+# stdio -- deliberately not the same set as _VALID_TRANSPORTS above, which is
+# how *we* connect to the proxy rather than how the image behaves behind it.
+_VALID_LAUNCH_TRANSPORTS = {"stdio", "streamable-http", "sse"}
 
 
 def _validate_volume_host_path(host_path: str) -> str:
@@ -109,6 +113,11 @@ def create_tool_server(payload: ToolServerCreate, db: Session = Depends(get_db))
         if not payload.image:
             raise HTTPException(status_code=400, detail="image is required for toolhive/docker runtime_backend")
         validated_volumes = [(_validate_volume_host_path(host), container) for host, container in payload.volumes]
+        if payload.launch_transport is not None and payload.launch_transport not in _VALID_LAUNCH_TRANSPORTS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"launch_transport must be one of {sorted(_VALID_LAUNCH_TRANSPORTS)}, or omitted",
+            )
         launch_spec_json = {
             "image": payload.image,
             "args": payload.args,
@@ -118,6 +127,10 @@ def create_tool_server(payload: ToolServerCreate, db: Session = Depends(get_db))
             "container_port": payload.container_port,
             "read_only_rootfs": payload.read_only_rootfs,
         }
+        # Omitted entirely rather than stored as null when unset, so the spec
+        # reads the same as a seeded one that never had the key.
+        if payload.launch_transport is not None:
+            launch_spec_json["transport"] = payload.launch_transport
         live_endpoint = None
 
     server = ToolServer(

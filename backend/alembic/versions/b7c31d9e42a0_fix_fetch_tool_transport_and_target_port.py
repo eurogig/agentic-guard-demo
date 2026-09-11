@@ -36,13 +36,13 @@ _FIXES = {
     # a usage message if given none -- mounting the volume is not enough. With
     # no args the container crash-loops behind a proxy that still reports
     # "running".
-    "mcp/filesystem": {"args": ["/data"]},
+    "mcp/filesystem": {"args": ["/data"], "transport": "stdio"},
 }
 
 _PREVIOUS = {
     "ghcr.io/stackloklabs/gofetch/server": {"transport": None, "container_port": 8000},
     "ghcr.io/stackloklabs/sqlite-mcp/server": {"transport": None, "container_port": 8080},
-    "mcp/filesystem": {"args": []},
+    "mcp/filesystem": {"args": [], "transport": None},
 }
 
 

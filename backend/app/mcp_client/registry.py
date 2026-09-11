@@ -46,7 +46,7 @@ def _server_spec_from_row(server: ToolServer) -> ServerSpec:
         # How the *image* speaks MCP (almost always stdio), which is a
         # different thing from ToolServer.transport -- that one records how
         # *we* reach the proxy ToolHive puts in front of it.
-        transport=spec.get("transport", "stdio"),
+        transport=spec.get("transport"),
         container_port=spec.get("container_port", 8000),
         read_only_rootfs=spec.get("read_only_rootfs", False),
     )

@@ -33,6 +33,8 @@ export default function ToolsTab() {
   const [name, setName] = useState('')
   const [backend, setBackend] = useState('toolhive')
   const [image, setImage] = useState('')
+  const [launchTransport, setLaunchTransport] = useState('')
+  const [containerPort, setContainerPort] = useState('8080')
   const [endpoint, setEndpoint] = useState('')
   const [error, setError] = useState<string | null>(null)
 
@@ -89,10 +91,19 @@ export default function ToolsTab() {
         runtime_backend: backend,
         transport: 'streamable_http',
         image: backend !== 'external' ? image : undefined,
+        // Omitted means "let ToolHive decide from its registry" -- the right
+        // answer for a registry name, and the only safe one we can guess.
+        launch_transport: backend === 'toolhive' && launchTransport ? launchTransport : undefined,
+        container_port:
+          backend === 'toolhive' && launchTransport && launchTransport !== 'stdio'
+            ? Number(containerPort)
+            : undefined,
         allowed_endpoint: backend === 'external' ? endpoint : undefined,
       })
       setName('')
       setImage('')
+      setLaunchTransport('')
+      setContainerPort('8080')
       setEndpoint('')
       refresh()
     } catch (err) {
@@ -126,16 +137,46 @@ export default function ToolsTab() {
           ))}
         </div>
         {backend === 'toolhive' && (
-          <div>
+          <div className="space-y-2">
             <input
               value={image}
               onChange={(e) => setImage(e.target.value)}
-              placeholder="e.g. filesystem, ghcr.io/example/mcp-server:latest, or uvx://mcp-server-git"
+              placeholder="e.g. fetch, ghcr.io/example/mcp-server:latest, or uvx://mcp-server-git"
               className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+              title="A ToolHive registry name, a full container image reference, or a protocol scheme. Run `thv registry list` to browse every name ToolHive knows, or `thv search <term>` to filter — its TRANSPORT column tells you what to pick below."
             />
-            <p className="mt-1 text-xs text-slate-400">
-              ToolHive accepts a registry name, a full container image, or a protocol scheme
-              (uvx://, npx://, go://).
+            <p className="text-xs text-slate-400">
+              A ToolHive registry name, a container image, or a protocol scheme (uvx://, npx://,
+              go://). Browse names with{' '}
+              <code className="rounded bg-slate-100 px-1">thv registry list</code> or{' '}
+              <code className="rounded bg-slate-100 px-1">thv search &lt;term&gt;</code>.
+            </p>
+            <div className="flex gap-2">
+              <select
+                value={launchTransport}
+                onChange={(e) => setLaunchTransport(e.target.value)}
+                className="rounded-md border border-slate-300 px-3 py-2 text-sm"
+                title="How the image itself speaks MCP. Leave on Auto for a registry name — ToolHive already knows, and overriding it breaks the server. A raw image has no such metadata, so pick the transport shown in `thv search`."
+              >
+                <option value="">Transport: auto (registry name)</option>
+                <option value="stdio">stdio</option>
+                <option value="streamable-http">streamable-http</option>
+                <option value="sse">sse</option>
+              </select>
+              {launchTransport !== '' && launchTransport !== 'stdio' && (
+                <input
+                  value={containerPort}
+                  onChange={(e) => setContainerPort(e.target.value)}
+                  inputMode="numeric"
+                  className="w-32 rounded-md border border-slate-300 px-3 py-2 text-sm"
+                  placeholder="Port"
+                  title="The port the image serves MCP on inside the container. ToolHive passes it through as MCP_PORT and forwards its proxy there."
+                />
+              )}
+            </div>
+            <p className="text-xs text-slate-400">
+              Leave transport on auto for a registry name — ToolHive knows it, and overriding it
+              stops the server responding. A raw image has no registry entry, so set it yourself.
             </p>
           </div>
         )}
@@ -159,6 +200,20 @@ export default function ToolsTab() {
         <button onClick={create} className="btn-primary rounded-md px-4 py-2 text-sm text-white">
           Register
         </button>
+        <p className="text-xs text-slate-500">
+          {backend === 'external' ? (
+            <>
+              Registers an MCP server that is already running elsewhere. Nothing is launched or
+              sandboxed on its behalf — only the endpoint above is contacted.
+            </>
+          ) : (
+            <>
+              Registering saves the launch spec; it doesn&apos;t start anything yet. The container
+              is pulled and started the first time you refresh the server below, which can take
+              up to a minute on a cold image.
+            </>
+          )}
+        </p>
       </div>
 
       <div className="space-y-2">

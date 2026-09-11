@@ -64,7 +64,14 @@ _PROXY_MODE_TO_TRANSPORT = {
     "streamable-http": "streamable_http",
     "sse": "sse",
 }
-_POLL_ATTEMPTS = 30
+# 90s, not the 15s this used to be. Every cold start measured against a real
+# ToolHive exceeded 15s -- a registry-name launch that had to pull its image
+# took over 15s and came up healthy moments after we'd already given up. The
+# old budget turned that into a spurious error whose retry then succeeded by
+# adopting the now-running workload, i.e. the "click refresh twice and it
+# works" flake. Erring long is cheap now that the Tools tab shows a pending
+# state; erring short manufactures failures for workloads that are fine.
+_POLL_ATTEMPTS = 180
 _POLL_DELAY_SECONDS = 0.5
 
 
