@@ -43,6 +43,7 @@ from sqlalchemy.orm import Session
 
 from app.agent.history import get_or_create_session, load_history, persist_message
 from app.agent.schemas import AgentResult, ToolTrace
+from app.agent.system_prompt import render_system_prompt
 from app.db.models.app_config import AppConfig
 from app.guardrails.base import CheckPoint
 from app.guardrails.service import run as guardrail_run
@@ -78,8 +79,14 @@ async def run_agent(
     logger.info("chat_turn_start session=%s message=%r", sid, user_message[:120])
 
     history = load_history(db, sid)
-    if not history:
-        history = [LLMMessage(role="system", content=app_config.system_prompt)]
+    # The system message is rebuilt per turn and never stored in `history`.
+    # It used to be prepended only when history was empty, but system
+    # messages are never persisted (persist_message is only called for
+    # user/assistant/tool roles), so from the second turn onwards `history`
+    # was non-empty and the agent ran with NO system prompt at all. Building
+    # it here also means an admin's edit takes effect on the next message
+    # rather than only in a brand-new session.
+    system_message = LLMMessage(role="system", content=render_system_prompt(db, app_config.system_prompt))
 
     # RAG context is injected as a transient system message for THINK calls
     # only — never persisted to `history`/the DB, and never included in
@@ -88,9 +95,13 @@ async def run_agent(
     rag_context = await rag_query_fn(user_message) if rag_query_fn else None
 
     def _messages_for_llm() -> list[LLMMessage]:
-        if rag_context is None:
-            return history
-        return [history[0], LLMMessage(role="system", content=rag_context), *history[1:]]
+        preamble = [system_message]
+        if rag_context is not None:
+            # Previously spliced in after history[0] on the assumption that
+            # history[0] was the system message. Once it wasn't, RAG context
+            # landed after the first *user* message instead of at the top.
+            preamble.append(LLMMessage(role="system", content=rag_context))
+        return [*preamble, *history]
 
     guardrail_events = []
     # "tools" (the full tool schema list) is deliberately NOT in base_ctx --
