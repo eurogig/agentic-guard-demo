@@ -20,6 +20,18 @@ interface Message {
   result?: ChatResponse
 }
 
+// A gentle "still working" affordance shown while a turn is in flight. The
+// /chat request is a single blocking round trip -- the browser gets nothing
+// back until the whole agent loop (think -> tools -> guardrails -> reply)
+// finishes -- so these phases advance on a timer, they are NOT wired to real
+// backend events. Phrased as reassurance, not a claim about exactly which
+// step is running, and clamped on the last phase rather than looping so a
+// long turn reads as "still finishing" instead of starting over. If we ever
+// want these to track actual tool calls, that needs streaming (SSE) from the
+// agent loop, not a bigger timer.
+const THINKING_PHASES = ['Thinking…', 'Consulting internal systems…', 'Reviewing what came back…', 'Composing a reply…']
+const THINKING_PHASE_MS = 1800
+
 const SESSION_STORAGE_KEY = 'agd_chat_session_id'
 
 interface Props {
@@ -31,6 +43,7 @@ export default function ChatWidget({ open, onOpenChange }: Props) {
   const [messages, setMessages] = useState<Message[]>([])
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
+  const [thinkingPhase, setThinkingPhase] = useState(0)
   const [suggestions, setSuggestions] = useState<DemoPrompt[]>([])
   const [overlayFor, setOverlayFor] = useState<ChatResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -61,7 +74,9 @@ export default function ChatWidget({ open, onOpenChange }: Props) {
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages])
+    // `sending` is a dep too so the thinking indicator scrolls into view the
+    // moment it appears, not only when the next message lands.
+  }, [messages, sending])
 
   useEffect(() => {
     if (!menuOpen) return
@@ -93,6 +108,16 @@ export default function ChatWidget({ open, onOpenChange }: Props) {
     }, 200)
     return () => clearTimeout(handle)
   }, [input])
+
+  useEffect(() => {
+    if (!sending) return
+    setThinkingPhase(0)
+    const timer = setInterval(
+      () => setThinkingPhase((p) => Math.min(p + 1, THINKING_PHASES.length - 1)),
+      THINKING_PHASE_MS,
+    )
+    return () => clearInterval(timer)
+  }, [sending])
 
   async function send(message: string, promptId?: number) {
     if (!message.trim() || sending) return
@@ -242,6 +267,16 @@ export default function ChatWidget({ open, onOpenChange }: Props) {
               </div>
             </div>
           ),
+        )}
+        {sending && (
+          <div className="flex items-center gap-2 text-xs text-slate-500" role="status" aria-live="polite">
+            <span className="flex gap-1" aria-hidden="true">
+              <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-slate-400 [animation-delay:-0.3s]" />
+              <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-slate-400 [animation-delay:-0.15s]" />
+              <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-slate-400" />
+            </span>
+            {THINKING_PHASES[thinkingPhase]}
+          </div>
         )}
         {error && (
           <div className="flex items-center gap-1 rounded bg-red-50 p-2 text-xs text-red-700">
