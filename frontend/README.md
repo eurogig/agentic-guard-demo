@@ -1,32 +1,29 @@
-# React + TypeScript + Vite
+# Frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+The frontend is a React and TypeScript single-page application built with
+Vite. It contains the public landing page and chat widget, plus the
+authenticated admin console. The backend API is served separately by FastAPI.
 
-Currently, two official plugins are available:
+For the full application overview and local setup, start with the root
+[README](../README.md). For frontend development, from this directory run:
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```bash
+npm ci
+npm run dev
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+Vite serves the app at <http://localhost:5173> and proxies `/api` requests to
+the backend at `http://localhost:8010` (see `vite.config.ts`). Start the
+backend separately from `../backend` for API-backed pages to work.
+
+Useful commands:
+
+```bash
+npm run lint
+npm run build
+npm run preview
+```
+
+`npm run build` runs the TypeScript project build and creates production
+assets in `dist/`. `npm run preview` serves that build locally; it does not
+replace a production web server.

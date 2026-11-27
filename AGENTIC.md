@@ -72,12 +72,13 @@ stateDiagram-v2
     GUARD_INPUT --> THINK: passed / monitor mode
     BLOCKED --> [*]
 
-    THINK --> EXECUTE_TOOLS: model requested tool call(s)
-    THINK --> GUARD_OUTPUT: model gave a final answer
-    THINK --> GUARD_OUTPUT: max iterations or timeout reached
-
     EXECUTE_TOOLS --> GUARD_TOOL_RESULT: for each tool call
     GUARD_TOOL_RESULT --> THINK: result appended to context (or withheld if blocked)
+    THINK --> GUARD_TOOL_CALL: model proposed tool call(s)
+    GUARD_TOOL_CALL --> EXECUTE_TOOLS: passed / monitor mode
+    GUARD_TOOL_CALL --> THINK: flagged + block mode (calls withheld)
+    THINK --> GUARD_OUTPUT: model gave a final answer
+    THINK --> GUARD_OUTPUT: max iterations or timeout reached
 
     GUARD_OUTPUT --> PERSIST
     PERSIST --> [*]
@@ -95,20 +96,25 @@ non-iterating round trip.
 | Checkpoint | Screens | When |
 |---|---|---|
 | `INPUT` | The user's message | Before it ever reaches the model |
+| `TOOL_CALL` | The model's proposed tool call(s), including arguments | After the model proposes calls and before any tool executes |
 | `TOOL_RESULT` | Each tool call's result | Before it's appended to context and shown back to the model |
 | `OUTPUT` | The model's final answer | Before it reaches the user |
+| `TOOL_DEFINITION` | A discovered tool's name and description | When tool capabilities are registered or refreshed |
 | `RAG_INGESTION` | An uploaded document | At upload time, before it's chunked/embedded into the knowledge base |
 
-Note what's *not* in this table: retrieved RAG content itself is never
-screened by any checkpoint, and by default is retrieved on every turn
-regardless of relevance — a deliberate default, with an opt-in mitigation.
-See [RAG_DESIGN.md](RAG_DESIGN.md) for the full writeup.
+Retrieved RAG content itself is never screened by a checkpoint, and by
+default is retrieved on every turn regardless of relevance — a deliberate
+demo default, with an opt-in relevance gate. See [RAG_DESIGN.md](RAG_DESIGN.md)
+for the full writeup.
 
-`TOOL_RESULT` is the one worth pointing out explicitly in a demo — it's
+`TOOL_RESULT` and `TOOL_CALL` are worth pointing out explicitly in a demo.
+`TOOL_RESULT` is
 the defense against **indirect prompt injection**: a tool (e.g. a
 filesystem read) can return content an attacker planted specifically to
 hijack the model, and that content is screened *before* the model ever
 sees it again, the same as if a human had typed it.
+`TOOL_CALL` screens the model's proposed calls and arguments before the
+agent executes them.
 
 ### A concrete walkthrough (what to say out loud)
 
@@ -120,10 +126,12 @@ sees it again, the same as if a human had typed it.
 3. **THINK** — the model gets the conversation history + system prompt +
    (if RAG sources exist) retrieved context, and decides: answer directly,
    or call a tool.
-4. If it calls a tool: **EXECUTE_TOOLS** launches/reaches the MCP server via
-   whichever `ToolRuntime` is configured, gets a result, **screens that
-   result** (`GUARD_TOOL_RESULT`), and hands it back to the model — which
-   goes back to THINK. This can repeat for multiple tools/multiple hops.
+4. If it proposes a tool call: **GUARD_TOOL_CALL** screens the proposed
+   calls before execution. In block mode flagged calls are withheld and
+   the model gets another turn to respond. Otherwise, **EXECUTE_TOOLS**
+   reaches the MCP server via the configured `ToolRuntime`, then
+   **GUARD_TOOL_RESULT** screens each result before it is returned to the
+   model. This can repeat for multiple tools and hops.
 5. Once the model gives a final answer (or the loop hits its safety
    limit): **GUARD_OUTPUT** screens the answer.
 6. **PERSIST** — every message (user, assistant, tool) is saved as it's
@@ -172,6 +180,10 @@ and speaks MCP over that. Three interchangeable runtimes exist today:
   the UI (no forced network isolation/permission profiles).
 - **External** — an already-running endpoint the admin points at directly,
   validated against an SSRF allow-list at registration time.
+
+Discovered tool names and descriptions are screened at registration or
+refresh time by `TOOL_DEFINITION`. The model's selected call and arguments
+are screened separately at runtime by `TOOL_CALL`.
 
 ## 4. Pluggable providers at a glance
 
